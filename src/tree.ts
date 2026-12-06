@@ -17,7 +17,7 @@ export interface TreeNodeProps {
 }
 
 /**
- * 只需要子节点字段的映射，供 {@link flatten} 与 {@link forEach} 使用。
+ * 只需要子节点字段的映射，供 {@link flattenTree} 与 {@link forEachTreeNode} 使用。
  *
  * 是 {@link TreeNodeProps} 的子集，因此同一个配置对象可以同时传给三个函数。
  */
@@ -170,7 +170,7 @@ export function toTree<T>(
  * flatten(tree).map((node) => node.id); // [1, 2, 3, 4]
  * ```
  */
-export function flatten<T>(
+export function flattenTree<T>(
   nodes: T[],
   props: TreeNodeChildrenProps = DEFAULT_TREE_CHILDREN_PROPS,
 ): T[] {
@@ -235,7 +235,7 @@ export function flatten<T>(
  * });
  * ```
  */
-export function forEach<T>(
+export function forEachTreeNode<T>(
   nodes: T[],
   callback: (node: T, parentNode: T | null) => void,
   props: TreeNodeChildrenProps = DEFAULT_TREE_CHILDREN_PROPS,

@@ -7,3 +7,6 @@ export * from "./geo";
 export * from "./predicate";
 export * from "./string";
 export * from "./tree";
+export {findAllMatches} from "./regexp"
+export * from "./id-card";
+export * from "./money";
