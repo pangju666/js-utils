@@ -8,6 +8,8 @@
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
+  "unpkg": "./dist/index.umd.js",
+  "jsdelivr": "./dist/index.umd.js",
   "types": "./dist/types/index.d.ts",
   "exports": {
     ".": {
@@ -50,7 +52,7 @@
   },
   "scripts": {
     "prepare": "husky",
-    "build": "vite build",
+    "build": "vite build && vite build --config vite.config.umd.ts",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "eslint": "eslint . --fix",
@@ -80,10 +82,10 @@
     "vitest": "^5.1.2"
   },
   "lint-staged": {
-    "*.{js,ts,vue}": [
+    "*.{js,ts}": [
       "eslint --fix --max-warnings=0"
     ],
-    "*.{js,ts,json,vue,md}": [
+    "*.{js,ts,json,md}": [
       "prettier --write"
     ]
   }
