@@ -1,31 +1,7 @@
-/**
- * 常用正则表达式集合。
- *
- * 所有常量均为**整串匹配**语义，等价于 Java 的 `String.matches(...)`：内部已经包好
- * `^(?:…)$`，直接 `REGEX.test(value)` 即可，不需要自己再加锚点。需要收集字符串中
- * 每一处命中的子串时，用下面的 {@link findAllMatches}（搜索语义，不带锚点）。
- *
- * 常量都不带 `g` 标记，`lastIndex` 不会被改写，同一个正则可以反复调用 `test()`。
- *
- * @remarks
- * 锚点不能省：`RegExp.prototype.test` 是「搜索」而非「整串匹配」，没有 `^…$` 时
- * `NUMBER.test("abc123")` 会返回 `true`。锚点必须写成 `^(?:…)$` 而不是 `^…$`，
- * 否则 `^a|b$` 这类分支会被 `|` 拆到锚点外面。
- *
- * 反过来说，JS 的 `$` 在非 `m` 模式下就严格等于「输入结尾」（不像 Python / Java 那样
- * 容忍末尾换行），所以 `^(?:…)$` 与 Java `matches` 行为一致，`NUMBER.test("42\n")`
- * 两边都是 `false`。
- *
- * 三条 RFC 3986 链接正则（`URL`、`HTTP_URL`、`FTP_URL`）用的是字符串源 + `new RegExp`
- * 构造而不是字面量：它们各约 4 KB、内部有大量 `/`，写成字面量要逐个转义成 `\/`，
- * 既没法与 RFC 原文对照，也极易漏转义。
- */
-
 import { isNotBlankString } from "./predicate";
 import { isString } from "es-toolkit/predicate";
 
-/* eslint-disable no-control-regex -- 控制字符区间来自 RFC 5322 的 quoted-string 与
-   Windows 文件名规范，是规则的一部分，不能省略 */
+/* eslint-disable no-control-regex */
 
 /* RFC 3986 链接正则的字符串源 --------------------------------------------- */
 
@@ -207,18 +183,6 @@ export const UUID =
  */
 export const UUID_SIMPLE =
   /^(?:[0-9a-fA-F]{8}[0-9a-fA-F]{4}[0-9a-fA-F]{4}[0-9a-fA-F]{4}[0-9a-fA-F]{12})$/;
-
-/**
- * 小写 UUID，与 {@link UUID} 的区别仅在于不接受大写字母。
- */
-export const JAVA_UUID =
-  /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
-
-/**
- * 不带连字符的小写 UUID。
- */
-export const JAVA_UUID_SIMPLE =
-  /^(?:[0-9a-f]{8}[0-9a-f]{4}[0-9a-f]{4}[0-9a-f]{4}[0-9a-f]{12})$/;
 
 /**
  * 十六进制串，大小写均可，长度不限。
@@ -596,7 +560,7 @@ export const URI =
 export const URL = new RegExp(`^(?:${URL_SOURCE})$`, "iu");
 
 /**
- * HTTP / HTTPS 链接，协议头必须是 `http` 或 `https`（大小写敏感，与 Java 版一致）。
+ * HTTP / HTTPS 链接，协议头必须是 `http` 或 `https`（大小写敏感）。
  */
 export const HTTP_URL = new RegExp(`^(?:${HTTP_URL_SOURCE})$`, "u");
 
@@ -632,8 +596,7 @@ export const FILE_URL =
  *
  * 零长度匹配按规范自动前进一位，`(?:)` 这类写法不会死循环。
  *
- * 空串与纯空白串直接返回空数组（对齐 Java 的 `StringUtils.isBlank` 短路），即使正则
- * 本身能匹配空白也不会命中。
+ * 空串与纯空白串直接返回空数组，即使正则本身能匹配空白也不会命中。
  *
  * @param pattern - 正则表达式，可以是 `RegExp` 对象，也可以是字符串形式的正则源
  * @param str - 待查找的目标字符串
@@ -643,9 +606,9 @@ export const FILE_URL =
  *
  * @example
  * ```ts
- * find(/\d+/g, "a1b22c333");      // ["1", "22", "333"]
- * find("<(\\w+)>", "a<b>c<d>");   // ["<b>", "<d>"]
- * find(/\d+/, "abc");             // []
+ * findAllMatches(/\d+/g, "a1b22c333");      // ["1", "22", "333"]
+ * findAllMatches("<(\\w+)>", "a<b>c<d>");   // ["<b>", "<d>"]
+ * findAllMatches(/\d+/, "abc");             // []
  * ```
  */
 export function findAllMatches(pattern: RegExp | string, str: string): string[] {

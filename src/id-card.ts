@@ -1,11 +1,3 @@
-/**
- * 身份证号码工具。
- *
- * 可从主入口 `@pangju666/utils` 直接导入，也可按子路径 `@pangju666/utils/id-card` 导入。
- *
- * @packageDocumentation
- */
-
 import { isNotBlankString } from "./predicate";
 import { ID_CARD } from "./regexp";
 
@@ -115,8 +107,7 @@ export function getSex(idCardNumber: string): "男" | "女" | null {
  * 15 位取第 7–12 位并把年份补成 19xx，18 位取第 7–14 位；返回值为**本地时区的零点**。
  *
  * @remarks
- * 日期不存在时（`2024-02-30`、`2024-13-01`）返回 `null`，而不是像 Java 的
- * `LocalDate.of` 那样抛 `DateTimeException`；调用方不必包 try/catch。
+ * 日期不存在时（`2024-02-30`、`2024-13-01`）返回 `null`，不抛异常，调用方不必包 try/catch。
  *
  * 只校验日期本身是否成立，不判断是否早于 1920 年或晚于今天——那是 {@link isValidIdCard}
  * 的职责。

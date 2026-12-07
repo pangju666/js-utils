@@ -1,14 +1,3 @@
-/**
- * 金额处理：千位分隔格式化与人民币中文大写转换。
- *
- * 输入既可以是 `number`，也可以是十进制字符串。金额一旦具有结算或法律含义就该传
- * 字符串——`number` 走的是二进制浮点，`0.1 + 0.2` 这类误差会一路带到结果里。
- *
- * 两个函数共用同一套口径：HALF_UP 舍入到分；`null`、`undefined`、空串返回空串；
- * `NaN`、`±Infinity` 与超出节单位范围的金额抛 `RangeError`。无法解析的字符串
- * （`"12a"`、`"1.2.3"`）仍返回空串，按「没有金额」处理。
- */
-
 import { isNil } from "es-toolkit/predicate";
 
 /** 中文数字，下标即面值。 */
@@ -52,8 +41,8 @@ interface ParsedAmount {
 /**
  * 把 `number` 转成十进制字面量。
  *
- * `String(value)` 给出的是最短可逆十进制表示，与 Java `BigDecimal.valueOf(double)` 同源，
- * 因此两侧在同一份输入上会得到相同的数字序列。指数形式需要展开后再交给正则：
+ * `String(value)` 给出的是最短可逆十进制表示，`0.1` 就是 `"0.1"`，不会被展开成长串的
+ * 二进制近似。指数形式需要展开后再交给正则：
  * 小于 `1e-6` 的走 `toFixed`，`1e21` 及以上此时全是整数，直接由 `BigInt` 展开。
  *
  * @param value - 待转换的数值
@@ -108,7 +97,7 @@ function parseAmount(amount: number | string): ParsedAmount | null {
 /**
  * 按 HALF_UP 把第三位小数舍入到分。
  *
- * 只看第三位：`5` 及以上进位，`4` 及以下舍去，与 Java `RoundingMode.HALF_UP` 一致。
+ * 只看第三位：`5` 及以上进位，`4` 及以下舍去。
  *
  * @param cents - 前两位小数，取值 0–99
  * @param thirdDigit - 第三位小数，取值 0–9
@@ -246,9 +235,9 @@ function centsToChinese(cents: number): string {
  * `2.675` 得 `2.68`，`1.999` 得 `2.00`。
  *
  * @remarks
- * `number` 输入按 `String(value)` 的最短十进制表示解析，与 Java 的 `BigDecimal.valueOf`
- * 同源，因此在 `x.xx5` 边界上与「先乘 100 再 `Math.round`」的写法结论可能不同——后者受
- * 二进制表示的干扰，例如 `1.005 * 100` 实为 `100.49999999999999`。
+ * `number` 输入按 `String(value)` 的最短十进制表示解析，因此在 `x.xx5` 边界上与「先乘 100
+ * 再 `Math.round`」的写法结论可能不同——后者受二进制表示的干扰，例如 `1.005 * 100` 实为
+ * `100.49999999999999`。
  *
  * 负零保留符号：`-0.001` 得 `-0.00`。只有 `null`、`undefined`、空串与无法解析的字符串
  * 返回空串。
@@ -297,8 +286,6 @@ export function formatMoney(amount?: number | string): string {
  *
  * 整数部分用 `bigint` 承载，最多五节，达到 10^20 抛 `RangeError`；`number` 与字符串两条
  * 路径走同一道范围检查，不会出现「一个返回空串、一个抛异常」的分歧。
- *
- * 数值结果与 Java `MoneyUtils` 逐条一致：跨节补零、零值统一、HALF_UP 到分、超范围抛异常。
  *
  * @param amount - 金额，`number` 或十进制字符串
  * @returns 中文大写金额；`null`、`undefined`、空串及无法解析的字符串返回空串
