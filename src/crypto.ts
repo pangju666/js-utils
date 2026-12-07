@@ -1,3 +1,19 @@
+/*
+ * Copyright 2002-2024 the original author or authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 import forge from "node-forge";
 
 import {
@@ -25,7 +41,6 @@ export interface RsaKeyPair {
   privateKey: forge.pki.rsa.PrivateKey;
 }
 
-/** 字符串转 UTF-8 字节用的编码器。 */
 const utf8Encoder = new TextEncoder();
 
 /** OAEP 的填充参数。 */
@@ -35,9 +50,7 @@ interface OaepSchemeOptions {
   label: string;
 }
 
-/**
- * 把字节序列转成 forge 接受的二进制字符串，每个字节对应一个码元。
- */
+/** 转换为 forge 接受的二进制字符串，每字节对应一个码元。 */
 function bytesToBinaryString(bytes: Uint8Array): string {
   let text = "";
   for (const byte of bytes) {
@@ -46,9 +59,7 @@ function bytesToBinaryString(bytes: Uint8Array): string {
   return text;
 }
 
-/**
- * 把 forge 返回的二进制字符串还原成字节序列。
- */
+/** 将 forge 返回的二进制字符串还原为字节序列。 */
 function binaryStringToBytes(text: string): Uint8Array {
   const bytes = new Uint8Array(text.length);
   for (let i = 0; i < text.length; i += 1) {
@@ -57,9 +68,7 @@ function binaryStringToBytes(text: string): Uint8Array {
   return bytes;
 }
 
-/**
- * 把明文统一成字节序列，字符串按 UTF-8 编码。
- */
+/** 将明文统一为字节序列，字符串按 UTF-8 编码。 */
 function toBytes(plaintext: Uint8Array | string): Uint8Array {
   return typeof plaintext === "string"
     ? utf8Encoder.encode(plaintext)
@@ -67,9 +76,9 @@ function toBytes(plaintext: Uint8Array | string): Uint8Array {
 }
 
 /**
- * 把密钥入参还原成 DER 二进制字符串。
+ * 将密钥入参还原为 DER 二进制字符串。
  *
- * 字节序列直接使用，文本按 Base64 解码，带 PEM 头尾时先剥离。
+ * 字节序列直接使用；文本按 Base64 解码，带 PEM 头尾时先剥离。
  */
 function toDerBinary(key: Uint8Array | string): string {
   if (typeof key !== "string") {
@@ -84,7 +93,7 @@ function toDerBinary(key: Uint8Array | string): string {
 /**
  * 组装 OAEP 填充参数。
  *
- * digest 实例带内部状态，每次调用新建一组，跨调用复用会算出错误的掩码。
+ * 摘要实例带内部状态，每次调用新建一组，不可跨调用复用。
  */
 function oaepSchemeOptions(): OaepSchemeOptions {
   return {
@@ -94,35 +103,26 @@ function oaepSchemeOptions(): OaepSchemeOptions {
   };
 }
 
-/**
- * 把密钥入参统一成公钥对象。
- *
- * 文本与字节序列交给 `parseRsaPublicKey` 解析，密钥对象原样返回。
- */
+/** 将密钥入参解析为公钥对象，已解析的对象原样返回。 */
 function resolvePublicKey(key: RsaPublicKey): forge.pki.rsa.PublicKey {
   return typeof key === "string" || key instanceof Uint8Array
     ? parseRsaPublicKey(key)
     : key;
 }
 
-/**
- * 把密钥入参统一成私钥对象。
- *
- * 文本与字节序列交给 `parseRsaPrivateKey` 解析，密钥对象原样返回。
- */
+/** 将密钥入参解析为私钥对象，已解析的对象原样返回。 */
 function resolvePrivateKey(key: RsaPrivateKey): forge.pki.rsa.PrivateKey {
   return typeof key === "string" || key instanceof Uint8Array
     ? parseRsaPrivateKey(key)
     : key;
 }
 
-/* -------------------- 密钥生成 -------------------- */
+/* ---- 密钥生成 ---- */
 
 /**
  * 生成 RSA 密钥对。
  *
- * 公开指数固定为 65537。2048 位耗时约 50 ms，4096 位在 150 至 1300 ms 之间波动，
- * 中位数约 600 ms，波动来自素数搜索的随机性。生成过程同步执行，会占用调用线程。
+ * 公开指数固定为 65537。生成过程同步执行，会阻塞调用线程，位数越大耗时波动越明显。
  *
  * @param bits - 密钥位数，取 1024、2048、4096，省略时取 2048
  * @returns 公钥与私钥对象
@@ -132,7 +132,7 @@ function resolvePrivateKey(key: RsaPrivateKey): forge.pki.rsa.PrivateKey {
  * ```ts
  * const { publicKey, privateKey } = generateRsaKeyPair();
  * const cipher = rsaEncryptOaepBase64(publicKey, "hello");
- * new TextDecoder().decode(rsaDecryptOaepBase64(privateKey, cipher));  // "hello"
+ * new TextDecoder().decode(rsaDecryptOaepBase64(privateKey, cipher)); // "hello"
  * ```
  */
 export function generateRsaKeyPair(bits: RsaKeyBits = 2048): RsaKeyPair {
@@ -143,15 +143,14 @@ export function generateRsaKeyPair(bits: RsaKeyBits = 2048): RsaKeyPair {
   return { publicKey: keyPair.publicKey, privateKey: keyPair.privateKey };
 }
 
-/* -------------------- 密钥解析 -------------------- */
+/* ---- 密钥解析 ---- */
 
 /**
  * 解析 RSA 公钥。
  *
- * 接受 X.509 SubjectPublicKeyInfo（Java `PublicKey.getEncoded()` 的输出）与 PKCS#1
- * RSAPublicKey 两种 DER 编码。
+ * 接受 X.509 SubjectPublicKeyInfo 与 PKCS#1 RSAPublicKey 两种 DER 编码。
  *
- * @param key - DER 字节序列或 Base64 文本，文本带 PEM 头尾时先剥离
+ * @param key - DER 字节序列或 Base64 文本，带 PEM 头尾时先剥离
  * @returns 公钥对象，可重复传给加解密函数
  * @throws {Error} Base64 无法解码
  * @throws {Error} DER 结构不是 RSA 公钥，或模数位数小于 512
@@ -182,10 +181,9 @@ export function parseRsaPublicKey(
 /**
  * 解析 RSA 私钥。
  *
- * 接受 PKCS#8 PrivateKeyInfo（Java `PrivateKey.getEncoded()` 的输出）与 PKCS#1
- * RSAPrivateKey 两种 DER 编码。
+ * 接受 PKCS#8 PrivateKeyInfo 与 PKCS#1 RSAPrivateKey 两种 DER 编码。
  *
- * @param key - DER 字节序列或 Base64 文本，文本带 PEM 头尾时先剥离
+ * @param key - DER 字节序列或 Base64 文本，带 PEM 头尾时先剥离
  * @returns 私钥对象，可重复传给加解密函数
  * @throws {Error} Base64 无法解码
  * @throws {Error} DER 结构不是 RSA 私钥
@@ -213,13 +211,13 @@ export function parseRsaPrivateKey(
   return privateKey;
 }
 
-/* -------------------- 密钥导出 -------------------- */
+/* ---- 密钥导出 ---- */
 
 /**
  * 导出 RSA 公钥。
  *
- * 输出 X.509 SubjectPublicKeyInfo 的 DER 经 Base64 包装后的 PEM 文本，每行 64 个
- * 字符，行尾为 LF。文本可以原样交给 `parseRsaPublicKey` 读回。
+ * 输出 X.509 SubjectPublicKeyInfo 的 DER 经 Base64 包装后的 PEM 文本，每行 64 个字符，
+ * 行尾为 LF。结果可原样传回 {@link parseRsaPublicKey}。
  *
  * @param publicKey - 公钥 PEM 文本、Base64 文本、DER 字节序列或已解析的密钥对象
  * @returns PEM 文本，以 `-----BEGIN PUBLIC KEY-----` 开头
@@ -229,7 +227,7 @@ export function parseRsaPrivateKey(
  * ```ts
  * const { publicKey } = generateRsaKeyPair();
  * const pem = exportRsaPublicKey(publicKey);
- * parseRsaPublicKey(pem).n.bitLength();  // 2048
+ * parseRsaPublicKey(pem).n.bitLength(); // 2048
  * ```
  */
 export function exportRsaPublicKey(publicKey: RsaPublicKey): string {
@@ -245,8 +243,7 @@ export function exportRsaPublicKey(publicKey: RsaPublicKey): string {
  * 导出 RSA 私钥。
  *
  * 输出 PKCS#8 PrivateKeyInfo 的 DER 经 Base64 包装后的 PEM 文本，每行 64 个字符，
- * 行尾为 LF。编码与 Java `PrivateKey.getEncoded()` 相同，文本可以原样交给
- * `parseRsaPrivateKey` 读回。
+ * 行尾为 LF。结果可原样传回 {@link parseRsaPrivateKey}。
  *
  * @param privateKey - 私钥 PEM 文本、Base64 文本、DER 字节序列或已解析的密钥对象
  * @returns PEM 文本，以 `-----BEGIN PRIVATE KEY-----` 开头
@@ -256,7 +253,7 @@ export function exportRsaPublicKey(publicKey: RsaPublicKey): string {
  * ```ts
  * const { privateKey } = generateRsaKeyPair();
  * const pem = exportRsaPrivateKey(privateKey);
- * parseRsaPrivateKey(pem).n.bitLength();  // 2048
+ * parseRsaPrivateKey(pem).n.bitLength(); // 2048
  * ```
  */
 export function exportRsaPrivateKey(privateKey: RsaPrivateKey): string {
@@ -269,12 +266,12 @@ export function exportRsaPrivateKey(privateKey: RsaPrivateKey): string {
     .replace(/\r\n/g, "\n");
 }
 
-/* -------------------- PKCS#1 v1.5 -------------------- */
+/* ---- PKCS#1 v1.5 ---- */
 
 /**
  * 使用 PKCS#1 v1.5 填充加密，返回字节序列。
  *
- * 密文字节数等于密钥长度。
+ * 密文字节数等于密钥字节数。
  *
  * @param publicKey - 公钥 PEM 文本、Base64 文本、DER 字节序列或已解析的密钥对象
  * @param plaintext - 待加密的数据，字符串按 UTF-8 编码
@@ -285,7 +282,7 @@ export function exportRsaPrivateKey(privateKey: RsaPrivateKey): string {
  * @example
  * ```ts
  * const cipher = rsaEncryptPkcs1(publicKeyPem, "hello");
- * new TextDecoder().decode(rsaDecryptPkcs1(privateKeyPem, cipher));  // "hello"
+ * new TextDecoder().decode(rsaDecryptPkcs1(privateKeyPem, cipher)); // "hello"
  * ```
  */
 export function rsaEncryptPkcs1(
@@ -304,14 +301,14 @@ export function rsaEncryptPkcs1(
  *
  * @param privateKey - 私钥 PEM 文本、Base64 文本、DER 字节序列或已解析的密钥对象
  * @param ciphertext - 密文字节序列
- * @returns 明文字节序列，文本需要调用方解码
+ * @returns 明文字节序列，文本需调用方解码
  * @throws {Error} 私钥无法解析
  * @throws {Error} 填充校验失败
  *
  * @example
  * ```ts
  * const plain = rsaDecryptPkcs1(privateKeyPem, cipher);
- * new TextDecoder().decode(plain);  // "hello"
+ * new TextDecoder().decode(plain); // "hello"
  * ```
  */
 export function rsaDecryptPkcs1(
@@ -337,7 +334,7 @@ export function rsaDecryptPkcs1(
  * @example
  * ```ts
  * const cipher = rsaEncryptPkcs1Base64(publicKeyPem, "hello");
- * new TextDecoder().decode(rsaDecryptPkcs1Base64(privateKeyPem, cipher));  // "hello"
+ * new TextDecoder().decode(rsaDecryptPkcs1Base64(privateKeyPem, cipher)); // "hello"
  * ```
  */
 export function rsaEncryptPkcs1Base64(
@@ -352,13 +349,13 @@ export function rsaEncryptPkcs1Base64(
  *
  * @param privateKey - 私钥 PEM 文本、Base64 文本、DER 字节序列或已解析的密钥对象
  * @param ciphertext - Base64 编码的密文
- * @returns 明文字节序列，文本需要调用方解码
+ * @returns 明文字节序列，文本需调用方解码
  * @throws {Error} 私钥无法解析
  * @throws {Error} 填充校验失败
  *
  * @example
  * ```ts
- * new TextDecoder().decode(rsaDecryptPkcs1Base64(privateKeyPem, cipher));  // "hello"
+ * new TextDecoder().decode(rsaDecryptPkcs1Base64(privateKeyPem, cipher)); // "hello"
  * ```
  */
 export function rsaDecryptPkcs1Base64(
@@ -369,9 +366,7 @@ export function rsaDecryptPkcs1Base64(
 }
 
 /**
- * 使用 PKCS#1 v1.5 填充加密，密文以十六进制文本返回。
- *
- * 输出小写、无前缀，长度为密钥字节数的两倍。
+ * 使用 PKCS#1 v1.5 填充加密，密文以小写十六进制文本返回，无前缀，长度为密钥字节数的两倍。
  *
  * @param publicKey - 公钥 PEM 文本、Base64 文本、DER 字节序列或已解析的密钥对象
  * @param plaintext - 待加密的数据，字符串按 UTF-8 编码
@@ -382,7 +377,7 @@ export function rsaDecryptPkcs1Base64(
  * @example
  * ```ts
  * const cipher = rsaEncryptPkcs1Hex(publicKeyPem, "hello");
- * new TextDecoder().decode(rsaDecryptPkcs1Hex(privateKeyPem, cipher));  // "hello"
+ * new TextDecoder().decode(rsaDecryptPkcs1Hex(privateKeyPem, cipher)); // "hello"
  * ```
  */
 export function rsaEncryptPkcs1Hex(
@@ -397,14 +392,14 @@ export function rsaEncryptPkcs1Hex(
  *
  * @param privateKey - 私钥 PEM 文本、Base64 文本、DER 字节序列或已解析的密钥对象
  * @param ciphertext - 十六进制编码的密文
- * @returns 明文字节序列，文本需要调用方解码
+ * @returns 明文字节序列，文本需调用方解码
  * @throws {Error} 私钥无法解析
  * @throws {Error} 密文含非十六进制字符或长度为奇数
  * @throws {Error} 填充校验失败
  *
  * @example
  * ```ts
- * new TextDecoder().decode(rsaDecryptPkcs1Hex(privateKeyPem, cipher));  // "hello"
+ * new TextDecoder().decode(rsaDecryptPkcs1Hex(privateKeyPem, cipher)); // "hello"
  * ```
  */
 export function rsaDecryptPkcs1Hex(
@@ -414,13 +409,12 @@ export function rsaDecryptPkcs1Hex(
   return rsaDecryptPkcs1(privateKey, decodeHex(ciphertext));
 }
 
-/* -------------------- OAEP -------------------- */
+/* ---- OAEP ---- */
 
 /**
  * 使用 OAEP 填充加密，返回字节序列。
  *
- * 主摘要为 SHA-256，MGF1 摘要为 SHA-1，对应 Java 的
- * `RSA/ECB/OAEPWithSHA-256AndMGF1Padding`。密文字节数等于密钥长度。
+ * 主摘要为 SHA-256，MGF1 摘要为 SHA-1。密文字节数等于密钥字节数。
  *
  * @param publicKey - 公钥 PEM 文本、Base64 文本、DER 字节序列或已解析的密钥对象
  * @param plaintext - 待加密的数据，字符串按 UTF-8 编码
@@ -431,7 +425,7 @@ export function rsaDecryptPkcs1Hex(
  * @example
  * ```ts
  * const cipher = rsaEncryptOaep(publicKeyPem, "hello");
- * new TextDecoder().decode(rsaDecryptOaep(privateKeyPem, cipher));  // "hello"
+ * new TextDecoder().decode(rsaDecryptOaep(privateKeyPem, cipher)); // "hello"
  * ```
  */
 export function rsaEncryptOaep(
@@ -449,19 +443,18 @@ export function rsaEncryptOaep(
 /**
  * 使用 OAEP 填充解密，返回字节序列。
  *
- * 主摘要为 SHA-256，MGF1 摘要为 SHA-1，对应 Java 的
- * `RSA/ECB/OAEPWithSHA-256AndMGF1Padding`。
+ * 主摘要为 SHA-256，MGF1 摘要为 SHA-1。
  *
  * @param privateKey - 私钥 PEM 文本、Base64 文本、DER 字节序列或已解析的密钥对象
  * @param ciphertext - 密文字节序列
- * @returns 明文字节序列，文本需要调用方解码
+ * @returns 明文字节序列，文本需调用方解码
  * @throws {Error} 私钥无法解析
  * @throws {Error} 填充校验失败
  *
  * @example
  * ```ts
  * const plain = rsaDecryptOaep(privateKeyPem, cipher);
- * new TextDecoder().decode(plain);  // "hello"
+ * new TextDecoder().decode(plain); // "hello"
  * ```
  */
 export function rsaDecryptOaep(
@@ -490,7 +483,7 @@ export function rsaDecryptOaep(
  * @example
  * ```ts
  * const cipher = rsaEncryptOaepBase64(publicKeyPem, "hello");
- * new TextDecoder().decode(rsaDecryptOaepBase64(privateKeyPem, cipher));  // "hello"
+ * new TextDecoder().decode(rsaDecryptOaepBase64(privateKeyPem, cipher)); // "hello"
  * ```
  */
 export function rsaEncryptOaepBase64(
@@ -507,13 +500,13 @@ export function rsaEncryptOaepBase64(
  *
  * @param privateKey - 私钥 PEM 文本、Base64 文本、DER 字节序列或已解析的密钥对象
  * @param ciphertext - Base64 编码的密文
- * @returns 明文字节序列，文本需要调用方解码
+ * @returns 明文字节序列，文本需调用方解码
  * @throws {Error} 私钥无法解析
  * @throws {Error} 填充校验失败
  *
  * @example
  * ```ts
- * new TextDecoder().decode(rsaDecryptOaepBase64(privateKeyPem, cipher));  // "hello"
+ * new TextDecoder().decode(rsaDecryptOaepBase64(privateKeyPem, cipher)); // "hello"
  * ```
  */
 export function rsaDecryptOaepBase64(
@@ -524,9 +517,9 @@ export function rsaDecryptOaepBase64(
 }
 
 /**
- * 使用 OAEP 填充加密，密文以十六进制文本返回。
+ * 使用 OAEP 填充加密，密文以小写十六进制文本返回，无前缀，长度为密钥字节数的两倍。
  *
- * 主摘要为 SHA-256，MGF1 摘要为 SHA-1。输出小写、无前缀，长度为密钥字节数的两倍。
+ * 主摘要为 SHA-256，MGF1 摘要为 SHA-1。
  *
  * @param publicKey - 公钥 PEM 文本、Base64 文本、DER 字节序列或已解析的密钥对象
  * @param plaintext - 待加密的数据，字符串按 UTF-8 编码
@@ -537,7 +530,7 @@ export function rsaDecryptOaepBase64(
  * @example
  * ```ts
  * const cipher = rsaEncryptOaepHex(publicKeyPem, "hello");
- * new TextDecoder().decode(rsaDecryptOaepHex(privateKeyPem, cipher));  // "hello"
+ * new TextDecoder().decode(rsaDecryptOaepHex(privateKeyPem, cipher)); // "hello"
  * ```
  */
 export function rsaEncryptOaepHex(
@@ -554,14 +547,14 @@ export function rsaEncryptOaepHex(
  *
  * @param privateKey - 私钥 PEM 文本、Base64 文本、DER 字节序列或已解析的密钥对象
  * @param ciphertext - 十六进制编码的密文
- * @returns 明文字节序列，文本需要调用方解码
+ * @returns 明文字节序列，文本需调用方解码
  * @throws {Error} 私钥无法解析
  * @throws {Error} 密文含非十六进制字符或长度为奇数
  * @throws {Error} 填充校验失败
  *
  * @example
  * ```ts
- * new TextDecoder().decode(rsaDecryptOaepHex(privateKeyPem, cipher));  // "hello"
+ * new TextDecoder().decode(rsaDecryptOaepHex(privateKeyPem, cipher)); // "hello"
  * ```
  */
 export function rsaDecryptOaepHex(
@@ -571,29 +564,30 @@ export function rsaDecryptOaepHex(
   return rsaDecryptOaep(privateKey, decodeHex(ciphertext));
 }
 
+/* ---- PBE ---- */
+
 /** PBKDF2 派生的密钥字节长度，AES-256 取 32。 */
 const PBE_KEY_LENGTH = 32;
 
 /** IV 字节长度，AES 分组长度固定为 16。 */
 const PBE_IV_LENGTH = 16;
 
-/** salt 的默认字节长度，与 jasypt `RandomSaltGenerator` 的默认值一致。 */
+/** salt 的默认字节长度。 */
 const PBE_DEFAULT_SALT_LENGTH = 16;
 
-/**
- * PBE 的口令派生参数。
- */
+/** PBE 的口令派生参数。 */
 export interface PbeOptions {
-  /** PBKDF2 迭代次数，须与 Java 端 `setKeyObtentionIterations` 的取值一致，jasypt 默认 1000。 */
+  /** PBKDF2 迭代次数；加解密两端须取值一致。 */
   iterations: number;
-  /** salt 字节长度，默认 16，须与 Java 端 `setSaltSizeBytes` 的取值一致。 */
+  /** salt 字节长度，默认 16；加解密两端须取值一致。 */
   saltLength?: number;
 }
 
-/**
- * 解析并校验口令派生参数。
- */
-function resolvePbeOptions(options: PbeOptions): { iterations: number; saltLength: number } {
+/** 解析并校验口令派生参数。 */
+function resolvePbeOptions(options: PbeOptions): {
+  iterations: number;
+  saltLength: number;
+} {
   const { iterations } = options;
   if (!Number.isInteger(iterations) || iterations <= 0) {
     throw new RangeError(`迭代次数必须是正整数，收到 ${iterations}`);
@@ -605,9 +599,7 @@ function resolvePbeOptions(options: PbeOptions): { iterations: number; saltLengt
   return { iterations, saltLength };
 }
 
-/**
- * 生成指定长度的随机字节序列。
- */
+/** 生成指定长度的随机字节序列。 */
 function randomBytes(length: number): Uint8Array {
   const bytes = new Uint8Array(length);
   crypto.getRandomValues(bytes);
@@ -617,9 +609,13 @@ function randomBytes(length: number): Uint8Array {
 /**
  * 用 PBKDF2-HMAC-SHA512 从口令派生 AES 密钥，返回二进制字符串。
  *
- * forge 的口令与 salt 入参都是二进制字符串，口令须先按 UTF-8 编码再逐字节转换。
+ * forge 的口令与 salt 入参均为二进制字符串，口令须先按 UTF-8 编码。
  */
-function derivePbeKey(password: string, salt: Uint8Array, iterations: number): string {
+function derivePbeKey(
+  password: string,
+  salt: Uint8Array,
+  iterations: number,
+): string {
   return forge.pkcs5.pbkdf2(
     bytesToBinaryString(utf8Encoder.encode(password)),
     bytesToBinaryString(salt),
@@ -632,11 +628,9 @@ function derivePbeKey(password: string, salt: Uint8Array, iterations: number): s
 /**
  * 用 PBE 加密，返回字节序列。
  *
- * 输出为 `salt || iv || ciphertext`，salt 与 iv 各 16 字节，密文按 PKCS#7 填充到
- * 16 字节的整数倍。整体结构对应 jasypt 的 `StandardPBEStringEncryptor`，Base64
- * 编码后可交给 Java 端 `decrypt` 直接读取。
+ * 输出为 `salt || iv || ciphertext`，salt 与 iv 各 16 字节，密文按 PKCS#7 填充到 16 字节的整数倍。
  *
- * 派生为同步纯 JS 计算，耗时随迭代次数线性增长，10000 次约 150 ms，1000 次约 16 ms。
+ * 派生为同步纯 JS 计算，耗时随迭代次数线性增长。
  *
  * @param password - 口令，按 UTF-8 编码后参与派生
  * @param plaintext - 待加密的数据，字符串按 UTF-8 编码
@@ -647,7 +641,7 @@ function derivePbeKey(password: string, salt: Uint8Array, iterations: number): s
  * @example
  * ```ts
  * const cipher = pbeEncrypt("abc123", "hello", { iterations: 10000 });
- * new TextDecoder().decode(pbeDecrypt("abc123", cipher, { iterations: 10000 }));  // "hello"
+ * new TextDecoder().decode(pbeDecrypt("abc123", cipher, { iterations: 10000 })); // "hello"
  * ```
  */
 export function pbeEncrypt(
@@ -658,9 +652,14 @@ export function pbeEncrypt(
   const { iterations, saltLength } = resolvePbeOptions(options);
   const salt = randomBytes(saltLength);
   const iv = randomBytes(PBE_IV_LENGTH);
-  const cipher = forge.cipher.createCipher("AES-CBC", derivePbeKey(password, salt, iterations));
+  const cipher = forge.cipher.createCipher(
+    "AES-CBC",
+    derivePbeKey(password, salt, iterations),
+  );
   cipher.start({ iv: bytesToBinaryString(iv) });
-  cipher.update(forge.util.createBuffer(bytesToBinaryString(toBytes(plaintext))));
+  cipher.update(
+    forge.util.createBuffer(bytesToBinaryString(toBytes(plaintext))),
+  );
   cipher.finish();
   const body = binaryStringToBytes(cipher.output.getBytes());
   const result = new Uint8Array(saltLength + PBE_IV_LENGTH + body.length);
@@ -673,14 +672,13 @@ export function pbeEncrypt(
 /**
  * 用 PBE 解密，返回字节序列。
  *
- * 入参按 `salt || iv || ciphertext` 拆解，salt 长度取自 `options.saltLength`，
- * iv 固定 16 字节。口令、迭代次数、salt 长度任一项与加密端不一致都表现为填充
- * 校验失败。
+ * 入参按 `salt || iv || ciphertext` 拆解，salt 长度取自 `options.saltLength`，iv 固定 16 字节。
+ * 口令、迭代次数、salt 长度任一项与加密端不一致，都表现为填充校验失败。
  *
  * @param password - 口令，按 UTF-8 编码后参与派生
- * @param ciphertext - 密文字节序列，布局与 `pbeEncrypt` 的输出相同
- * @param options - 迭代次数与 salt 长度，取值须与加密端一致
- * @returns 明文字节序列，文本需要调用方解码
+ * @param ciphertext - 密文字节序列，布局与 {@link pbeEncrypt} 的输出相同
+ * @param options - 迭代次数与 salt 长度，须与加密端一致
+ * @returns 明文字节序列，文本需调用方解码
  * @throws {RangeError} 迭代次数或 salt 长度不是正整数
  * @throws {RangeError} 密文长度不足以容纳 salt、iv 与至少一个分组
  * @throws {Error} 填充校验失败
@@ -688,7 +686,7 @@ export function pbeEncrypt(
  * @example
  * ```ts
  * const plain = pbeDecrypt("abc123", cipher, { iterations: 10000 });
- * new TextDecoder().decode(plain);  // "hello"
+ * new TextDecoder().decode(plain); // "hello"
  * ```
  */
 export function pbeDecrypt(
@@ -699,14 +697,20 @@ export function pbeDecrypt(
   const { iterations, saltLength } = resolvePbeOptions(options);
   const offset = saltLength + PBE_IV_LENGTH;
   if (ciphertext.length <= offset) {
-    throw new RangeError(`密文长度至少为 ${offset + 1} 字节，收到 ${ciphertext.length}`);
+    throw new RangeError(
+      `密文长度至少为 ${offset + 1} 字节，收到 ${ciphertext.length}`,
+    );
   }
   const decipher = forge.cipher.createDecipher(
     "AES-CBC",
     derivePbeKey(password, ciphertext.subarray(0, saltLength), iterations),
   );
-  decipher.start({ iv: bytesToBinaryString(ciphertext.subarray(saltLength, offset)) });
-  decipher.update(forge.util.createBuffer(bytesToBinaryString(ciphertext.subarray(offset))));
+  decipher.start({
+    iv: bytesToBinaryString(ciphertext.subarray(saltLength, offset)),
+  });
+  decipher.update(
+    forge.util.createBuffer(bytesToBinaryString(ciphertext.subarray(offset))),
+  );
   if (!decipher.finish()) {
     throw new Error("PBE 解密失败：口令、迭代次数或 salt 长度与加密端不一致");
   }
@@ -715,9 +719,6 @@ export function pbeDecrypt(
 
 /**
  * 用 PBE 加密，密文以 Base64 文本返回。
- *
- * 输出与 jasypt `StandardPBEStringEncryptor` 的默认输出格式相同，可以原样交给
- * Java 端 `decrypt`。
  *
  * @param password - 口令，按 UTF-8 编码后参与派生
  * @param plaintext - 待加密的数据，字符串按 UTF-8 编码
@@ -728,7 +729,7 @@ export function pbeDecrypt(
  * @example
  * ```ts
  * const cipher = pbeEncryptBase64("abc123", "hello", { iterations: 10000 });
- * new TextDecoder().decode(pbeDecryptBase64("abc123", cipher, { iterations: 10000 }));  // "hello"
+ * new TextDecoder().decode(pbeDecryptBase64("abc123", cipher, { iterations: 10000 })); // "hello"
  * ```
  */
 export function pbeEncryptBase64(
@@ -744,15 +745,15 @@ export function pbeEncryptBase64(
  *
  * @param password - 口令，按 UTF-8 编码后参与派生
  * @param ciphertext - Base64 编码的密文
- * @param options - 迭代次数与 salt 长度，取值须与加密端一致
- * @returns 明文字节序列，文本需要调用方解码
+ * @param options - 迭代次数与 salt 长度，须与加密端一致
+ * @returns 明文字节序列，文本需调用方解码
  * @throws {RangeError} 迭代次数或 salt 长度不是正整数
  * @throws {Error} Base64 无法解码
  * @throws {Error} 填充校验失败
  *
  * @example
  * ```ts
- * new TextDecoder().decode(pbeDecryptBase64("abc123", cipher, { iterations: 10000 }));  // "hello"
+ * new TextDecoder().decode(pbeDecryptBase64("abc123", cipher, { iterations: 10000 })); // "hello"
  * ```
  */
 export function pbeDecryptBase64(
@@ -764,9 +765,7 @@ export function pbeDecryptBase64(
 }
 
 /**
- * 用 PBE 加密，密文以十六进制文本返回。
- *
- * 输出小写、无前缀。
+ * 用 PBE 加密，密文以小写十六进制文本返回，无前缀。
  *
  * @param password - 口令，按 UTF-8 编码后参与派生
  * @param plaintext - 待加密的数据，字符串按 UTF-8 编码
@@ -777,7 +776,7 @@ export function pbeDecryptBase64(
  * @example
  * ```ts
  * const cipher = pbeEncryptHex("abc123", "hello", { iterations: 10000 });
- * new TextDecoder().decode(pbeDecryptHex("abc123", cipher, { iterations: 10000 }));  // "hello"
+ * new TextDecoder().decode(pbeDecryptHex("abc123", cipher, { iterations: 10000 })); // "hello"
  * ```
  */
 export function pbeEncryptHex(
@@ -793,15 +792,15 @@ export function pbeEncryptHex(
  *
  * @param password - 口令，按 UTF-8 编码后参与派生
  * @param ciphertext - 十六进制编码的密文
- * @param options - 迭代次数与 salt 长度，取值须与加密端一致
- * @returns 明文字节序列，文本需要调用方解码
+ * @param options - 迭代次数与 salt 长度，须与加密端一致
+ * @returns 明文字节序列，文本需调用方解码
  * @throws {RangeError} 迭代次数或 salt 长度不是正整数
  * @throws {Error} 密文含非十六进制字符或长度为奇数
  * @throws {Error} 填充校验失败
  *
  * @example
  * ```ts
- * new TextDecoder().decode(pbeDecryptHex("abc123", cipher, { iterations: 10000 }));  // "hello"
+ * new TextDecoder().decode(pbeDecryptHex("abc123", cipher, { iterations: 10000 })); // "hello"
  * ```
  */
 export function pbeDecryptHex(
@@ -811,4 +810,3 @@ export function pbeDecryptHex(
 ): Uint8Array {
   return pbeDecrypt(password, decodeHex(ciphertext), options);
 }
-

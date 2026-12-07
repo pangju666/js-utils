@@ -1,10 +1,22 @@
+/*
+ * Copyright 2002-2024 the original author or authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 import { fromByteArray, toByteArray } from "base64-js";
 
-/**
- * 字母表选择。
- *
- * `both` 为前两者的并集，供 {@link decodeBase64} 与 {@link isBase64} 使用。
- */
+/** Base64 字母表选择，`both` 为前两者的并集。 */
 type Base64Table = "both" | "standard" | "url";
 
 /** 剔除不属于指定字母表的字符，解码前统一过滤。 */
@@ -21,22 +33,20 @@ const ALPHABET: Readonly<Record<Base64Table, RegExp>> = {
   url: /^[A-Za-z0-9_= \t\n\r-]*$/,
 };
 
-/**
- * {@link encodeBase64UrlSafe} 的选项。
- */
+/** 整串字符集校验；空格、制表符、换行、回车视为合法。 */
 export interface Base64UrlOptions {
   /**
    * 是否保留末尾的 `=` 补齐，默认 `false`。
    *
-   * URL、文件名、JWT 等场景不使用 `=`，默认省略；对接要求补齐的实现时置为 `true`。
+   * URL、文件名、JWT 等场景不使用 `=`，默认省略。
    */
   padding?: boolean;
 }
 
 /**
- * 把字节序列编码为标准 Base64 字符串。
+ * 将字节序列编码为标准 Base64 字符串。
  *
- * 输出使用标准字母表（`+` / `/`）并带 `=` 补齐，符合 RFC 4648 的标准编码。
+ * 使用标准字母表（`+` / `/`）并带 `=` 补齐，符合 RFC 4648。
  *
  * @param bytes - 待编码的字节序列
  * @returns Base64 字符串；空输入返回空字符串
@@ -53,10 +63,9 @@ export function encodeBase64(bytes: Uint8Array): string {
 }
 
 /**
- * 把字节序列编码为 URL-safe Base64 字符串。
+ * 将字节序列编码为 URL-safe Base64 字符串。
  *
- * `+` / `/` 分别换成 `-` / `_`，默认省略 `=` 补齐，结果可直接拼进 URL、文件名或 JWT，
- * 无需百分号转义。
+ * `+` / `/` 分别替换为 `-` / `_`，默认省略 `=` 补齐，结果可直接用于 URL、文件名或 JWT。
  *
  * @param bytes - 待编码的字节序列
  * @param options - 是否保留 `=` 补齐，默认省略
@@ -78,23 +87,22 @@ export function encodeBase64UrlSafe(
 }
 
 /**
- * 解码 Base64，标准字母表与 URL-safe 字母表无缝兼容。
+ * 解码 Base64，同时接受标准与 URL-safe 两套字母表。
  *
- * 跳过空白、`!` 等不属于两套字母表的字符，遇 `=` 即视为输入结束，其后的内容丢弃。正文
- * 不足 4 个字符的部分按 1 字节（余 2 位）或 2 字节（余 3 位）解出，孤立的余 1 个字符丢弃。
+ * 跳过空白及字母表外的字符，遇 `=` 视为输入结束，其后内容丢弃。正文长度不合 4 的倍数时
+ * 按余数补出 1 或 2 字节，余 1 个字符无法构成字节，直接丢弃。
  *
- * @param input - Base64 字符串；可含空白与其它无关字符
- * @returns 解码后的字节序列；没有任何有效字符时返回空字节序列
+ * @param input - Base64 字符串，可含空白与其它无关字符
+ * @returns 解码后的字节序列；无有效字符时返回空字节序列
  *
  * @example
  * ```ts
- * decodeBase64("aGVsbG8=");    // Uint8Array [104, 101, 108, 108, 111]
- * decodeBase64("aGVs!bG8=");   // 同上，`!` 被跳过
- * decodeBase64("aGVsbG8");     // 同上，缺少 `=` 也能解
- * decodeBase64("aGk");         // Uint8Array [104, 105]
- * decodeBase64("aGVsbG8=extra"); // 同上，`=` 之后的内容丢弃
- * decodeBase64("!!!!");        // Uint8Array []，没有有效字符
- * decodeBase64(encodeBase64(new Uint8Array([104, 105]))); // Uint8Array [104, 105]
+ * decodeBase64("aGVsbG8=");      // Uint8Array [104, 101, 108, 108, 111]
+ * decodeBase64("aGVs!bG8=");     // 同上，`!` 被跳过
+ * decodeBase64("aGVsbG8");       // 同上，缺少 `=` 也能解
+ * decodeBase64("aGk");           // Uint8Array [104, 105]
+ * decodeBase64("aGVsbG8=extra"); // 同上，`=` 之后丢弃
+ * decodeBase64("!!!!");          // Uint8Array []
  * ```
  */
 export function decodeBase64(input: string): Uint8Array {
@@ -104,16 +112,15 @@ export function decodeBase64(input: string): Uint8Array {
 /**
  * 解码标准字母表的 Base64。
  *
- * 与 {@link decodeBase64} 的区别只在字母表：`-` / `_` 不在标准字母表内，会被当作无关字符
- * 跳过。含 `-` / `_` 的输入仍会解出结果，只是那些字符不参与计算。
+ * `-` 与 `_` 不属于标准字母表，按无关字符跳过；含这类字符的输入仍会解出剩余部分。
  *
- * @param input - Base64 字符串；可含空白与其它无关字符
- * @returns 解码后的字节序列；没有任何有效字符时返回空字节序列
+ * @param input - Base64 字符串，可含空白与其它无关字符
+ * @returns 解码后的字节序列；无有效字符时返回空字节序列
  *
  * @example
  * ```ts
- * decodeBase64Standard("a+b/");  // Uint8Array [107, 230, 255]
- * decodeBase64Standard("a-b_");  // Uint8Array [105]，`-` / `_` 被跳过，只剩 "ab"
+ * decodeBase64Standard("a+b/"); // Uint8Array [107, 230, 255]
+ * decodeBase64Standard("a-b_"); // Uint8Array [105]，只剩 "ab"
  * ```
  */
 export function decodeBase64Standard(input: string): Uint8Array {
@@ -123,17 +130,16 @@ export function decodeBase64Standard(input: string): Uint8Array {
 /**
  * 解码 URL-safe 字母表的 Base64。
  *
- * 与 {@link decodeBase64} 的区别只在字母表：`+` / `/` 不在 URL-safe 字母表内，会被当作
- * 无关字符跳过。
+ * `+` 与 `/` 不属于 URL-safe 字母表，按无关字符跳过。
  *
- * @param input - Base64 字符串；可含空白与其它无关字符
- * @returns 解码后的字节序列；没有任何有效字符时返回空字节序列
+ * @param input - Base64 字符串，可含空白与其它无关字符
+ * @returns 解码后的字节序列；无有效字符时返回空字节序列
  *
  * @example
  * ```ts
- * decodeBase64UrlSafe("_-8");   // Uint8Array [255, 239]
- * decodeBase64UrlSafe("a+b/");  // Uint8Array [105]，`+` / `/` 被跳过，只剩 "ab"
- * decodeBase64UrlSafe("aGk");   // Uint8Array [104, 105]
+ * decodeBase64UrlSafe("_-8");  // Uint8Array [255, 239]
+ * decodeBase64UrlSafe("a+b/"); // Uint8Array [105]，只剩 "ab"
+ * decodeBase64UrlSafe("aGk");  // Uint8Array [104, 105]
  * ```
  */
 export function decodeBase64UrlSafe(input: string): Uint8Array {
@@ -141,26 +147,21 @@ export function decodeBase64UrlSafe(input: string): Uint8Array {
 }
 
 /**
- * 把大整数编码成 Base64 字符串。
+ * 将大整数编码为 Base64 字符串。
  *
- * 先把整数按无符号大端写成字节（去掉符号位后按 8 位向上取整），再编码为 Base64 文本。
- * `255n` 得到 `"/w=="`。
+ * 按无符号大端写入字节后编码：`1n` 占一个字节得 `"AQ=="`，`256n` 占两个字节得 `"AQA="`。
  *
- * @remarks
- * 编码按字节对齐：`1n` 占一个字节、得到 `"AQ=="`，`256n` 占两个字节、得到 `"AQA="`。
- * 非负整数经 {@link decodeBase64BigInt} 还原后与本值相同。
- *
- * 负数不做检查，按补码的位长度截取：`-1` 得到空字符串，`-255` 得到 `"AQ=="`（等价于 `1`）。
+ * 负数不做符号检查，按补码位长度截取：`-1` 得空字符串，`-255` 得 `"AQ=="`。
  *
  * @param value - 待编码的大整数
  * @returns Base64 字符串；`0` 与 `-1` 返回空字符串
  *
  * @example
  * ```ts
- * encodeBase64BigInt(255n);   // "/w=="
- * encodeBase64BigInt(256n);   // "AQA="
- * encodeBase64BigInt(1n);     // "AQ=="
- * encodeBase64BigInt(0n);     // ""
+ * encodeBase64BigInt(255n); // "/w=="
+ * encodeBase64BigInt(256n); // "AQA="
+ * encodeBase64BigInt(1n);   // "AQ=="
+ * encodeBase64BigInt(0n);   // ""
  * ```
  */
 export function encodeBase64BigInt(value: bigint): string {
@@ -168,26 +169,21 @@ export function encodeBase64BigInt(value: bigint): string {
 }
 
 /**
- * 把 Base64 编码的大整数还原为大整数。
+ * 将 Base64 编码的大整数还原为大整数。
  *
- * 先按 {@link decodeBase64} 的规则解出字节，再按无符号大端解析。
- *
- * @remarks
- * 空白与字母表外字符被跳过，`=` 之后的内容丢弃。空串、全非法字符、只有补齐符号的串都得
- * 到 `0n`，不抛异常。
- *
- * 入参按无符号解析，最高位为 1 的字节不表示负数，`"/w=="` 解出 `255n` 而非 `-1n`。
+ * 先按 {@link decodeBase64} 的规则解出字节，再按无符号大端解析；最高位为 1 不表示负数，
+ * `"/w=="` 解出 `255n`。
  *
  * @param input - Base64 字符串
- * @returns 解码出的大整数；没有任何有效字节时为 `0n`
+ * @returns 解码结果；无有效字节时为 `0n`，不抛异常
  *
  * @example
  * ```ts
- * decodeBase64BigInt("/w==");                    // 255n
- * decodeBase64BigInt("AQA=");                    // 256n
- * decodeBase64BigInt("");                        // 0n
- * decodeBase64BigInt("!!!!");                    // 0n
- * decodeBase64BigInt(encodeBase64BigInt(255n));  // 255n
+ * decodeBase64BigInt("/w==");                   // 255n
+ * decodeBase64BigInt("AQA=");                   // 256n
+ * decodeBase64BigInt("");                       // 0n
+ * decodeBase64BigInt("!!!!");                   // 0n
+ * decodeBase64BigInt(encodeBase64BigInt(255n)); // 255n
  * ```
  */
 export function decodeBase64BigInt(input: string): bigint {
@@ -197,19 +193,18 @@ export function decodeBase64BigInt(input: string): bigint {
 /**
  * 判断输入是否只由 Base64 允许的字符组成，两套字母表的并集。
  *
- * 只做字符集检查，不校验长度与补齐位置，返回 `true` 不保证能解出等长的字节，例如 `"a"`
- * 与 `"===="` 都返回 `true`，解码结果却是空数组。判定口径与 {@link decodeBase64} 的字母表
- * 一致，不承担可解码性判断。
+ * 只做字符集检查，不校验长度与补齐位置：`"a"` 与 `"===="` 均返回 `true`，
+ * 但解码结果为空数组。空白视为合法字符。
  *
  * @param input - 待判定的字符串
- * @returns 全部字符都合法（空白视为合法）时为 `true`，空输入为 `true`
+ * @returns 全部字符合法时为 `true`，空输入为 `true`
  *
  * @example
  * ```ts
- * isBase64("aGVsbG8=");   // true
- * isBase64("a+b-");       // true，两套字母表都认
- * isBase64("aGVs bG8=");  // true，空白视为合法
- * isBase64("!!!!");       // false
+ * isBase64("aGVsbG8=");  // true
+ * isBase64("a+b-");      // true
+ * isBase64("aGVs bG8="); // true
+ * isBase64("!!!!");      // false
  * ```
  */
 export function isBase64(input: string): boolean {
@@ -219,16 +214,15 @@ export function isBase64(input: string): boolean {
 /**
  * 判断输入是否只由标准 Base64 字母表的字符组成。
  *
- * 与 {@link isBase64} 的区别只在于 `-` / `_` 被视为非法。判定口径与
- * {@link decodeBase64Standard} 的字母表一致。
+ * `-` 与 `_` 视为非法。
  *
  * @param input - 待判定的字符串
- * @returns 全部字符都在标准字母表内（空白视为合法）时为 `true`，空输入为 `true`
+ * @returns 全部字符合法时为 `true`，空输入为 `true`
  *
  * @example
  * ```ts
- * isBase64Standard("a+b/");  // true
- * isBase64Standard("a+b-");  // false，含 `-`
+ * isBase64Standard("a+b/"); // true
+ * isBase64Standard("a+b-"); // false
  * ```
  */
 export function isBase64Standard(input: string): boolean {
@@ -238,16 +232,15 @@ export function isBase64Standard(input: string): boolean {
 /**
  * 判断输入是否只由 URL-safe Base64 字母表的字符组成。
  *
- * 与 {@link isBase64} 的区别只在于 `+` / `/` 被视为非法。判定口径与
- * {@link decodeBase64UrlSafe} 的字母表一致。
+ * `+` 与 `/` 视为非法。
  *
  * @param input - 待判定的字符串
- * @returns 全部字符都在 URL-safe 字母表内（空白视为合法）时为 `true`，空输入为 `true`
+ * @returns 全部字符合法时为 `true`，空输入为 `true`
  *
  * @example
  * ```ts
- * isBase64UrlSafe("_-8");   // true
- * isBase64UrlSafe("a+b/");  // false，含 `+`
+ * isBase64UrlSafe("_-8");  // true
+ * isBase64UrlSafe("a+b/"); // false
  * ```
  */
 export function isBase64UrlSafe(input: string): boolean {
@@ -257,14 +250,10 @@ export function isBase64UrlSafe(input: string): boolean {
 /** 小写十六进制字符表，下标即数值。 */
 const HEX_DIGITS_LOWER = "0123456789abcdef";
 
-/** 大写十六进制字符表。 */
+/** 大写十六进制字符表，下标即数值。 */
 const HEX_DIGITS_UPPER = "0123456789ABCDEF";
 
-/**
- * 字节码到十六进制数值的映射，`-1` 表示非十六进制字符。
- *
- * 解码逐字符查表，比逐字符分支判断快约三成（2 MB 输入 5.7 ms 对 8.5 ms）。
- */
+/** 字节码到十六进制数值的映射，`-1` 表示非十六进制字符。 */
 const HEX_VALUE = Int8Array.from({ length: 256 }, (_, code) => {
   if (code >= 0x30 && code <= 0x39) {
     return code - 0x30;
@@ -278,28 +267,19 @@ const HEX_VALUE = Int8Array.from({ length: 256 }, (_, code) => {
   return -1;
 });
 
-/**
- * 把 ASCII 字节转成字符串用的解码器，惰性创建。
- *
- * 编码结果只含 `0-9a-fA-F`，全部落在 UTF-8 的单字节区，默认解码器即可胜任；
- * 实测比 `latin1` 快一倍，也比 `String.fromCharCode` 拼串快三倍。
- */
+/** 将 ASCII 字节转为字符串的解码器，惰性创建。 */
 let asciiDecoder: TextDecoder | null = null;
 
-/**
- * {@link encodeHexString} 的选项。
- */
+/** {@link encodeHexString} 的选项。 */
 export interface HexOptions {
-  /**
-   * 是否输出小写字母，默认 `true`。置为 `false` 输出大写。
-   */
+  /** 是否输出小写字母，默认 `true`。置为 `false` 输出大写。 */
   lowerCase?: boolean;
 }
 
 /**
- * 把字节序列编码为十六进制字符串。
+ * 将字节序列编码为十六进制字符串。
  *
- * 输出小写、无前缀，每字节固定两位，前导零不省略（`0x0a` 编码为 `"0a"`）。
+ * 默认小写、无前缀，每字节固定两位，前导零不省略（`0x0a` → `"0a"`）。
  *
  * @param bytes - 待编码的字节序列
  * @param options - 是否输出小写字母，默认 `true`
@@ -330,26 +310,22 @@ export function encodeHexString(
 }
 
 /**
- * 把十六进制文本解码为字节序列。
+ * 将十六进制文本解码为字节序列。
  *
- * 大小写均可，输入必须成对出现且只含 `0-9` / `a-f` / `A-F`。
- *
- * @remarks
- * 不做任何宽容处理：空白、`0x` 前缀、连字符、长度奇数的输入都抛 `SyntaxError`。按固定
- * 列宽折行存放的十六进制值需先自行去掉换行。
+ * 大小写均可，字符必须成对出现且仅含 `0-9` / `a-f` / `A-F`。
+ * 不做宽容处理：空白、`0x` 前缀、连字符与奇数长度均抛 `SyntaxError`。
  *
  * @param input - 十六进制字符串
  * @returns 解码后的字节序列；空输入返回空字节序列
- *
  * @throws {SyntaxError} 长度为奇数，或含非十六进制字符
  *
  * @example
  * ```ts
- * decodeHex("deadbeef");       // Uint8Array [222, 173, 190, 239]
- * decodeHex("DEADBEEF");       // 同上，大写等价
- * decodeHex("");               // Uint8Array []
- * decodeHex("de ad");          // 抛 SyntaxError，含空格
- * decodeHex("abc");            // 抛 SyntaxError，长度为 3
+ * decodeHex("deadbeef"); // Uint8Array [222, 173, 190, 239]
+ * decodeHex("DEADBEEF"); // 同上
+ * decodeHex("");         // Uint8Array []
+ * decodeHex("de ad");    // 抛 SyntaxError
+ * decodeHex("abc");      // 抛 SyntaxError
  * ```
  */
 export function decodeHex(input: string): Uint8Array {
@@ -377,9 +353,9 @@ export function decodeHex(input: string): Uint8Array {
 }
 
 /**
- * 三个宽容解码函数共用的流程：截断补齐段 → 剔除无关字符 → 补足 `=` → 交给 `base64-js`。
+ * 三个宽容解码函数的公共流程：截断补齐段 → 剔除无关字符 → 补足 `=` → 交给 `base64-js`。
  *
- * 余 1 个字符时无法构成任何完整字节，直接丢弃。
+ * 余 1 个字符时无法构成完整字节，直接丢弃。
  */
 function decodeBase64Lenient(text: string, table: Base64Table): Uint8Array {
   const paddingIndex = text.indexOf("=");
@@ -400,7 +376,7 @@ const NIBBLE_BITS = [0, 1, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4];
 /**
  * 求大整数补码表示中除去符号位后的位数。
  *
- * `0` 与 `-1` 均为 0；正数取自身的位数，负数取 `-value - 1` 的位数。
+ * `0` 与 `-1` 均为 0；正数取自身位数，负数取 `-value - 1` 的位数。
  */
 function bitLength(value: bigint): number {
   if (value === 0n) {
@@ -412,7 +388,7 @@ function bitLength(value: bigint): number {
   return (hex.length - 1) * 4 + leading;
 }
 
-/** 把非负大整数写成大端字节，`minLength` 用于补齐前导零。 */
+/** 将非负大整数写为大端字节，`minLength` 用于补齐前导零。 */
 function unsignedBytes(value: bigint, minLength = 0): Uint8Array {
   if (value === 0n) {
     return new Uint8Array(minLength);
@@ -434,10 +410,9 @@ function unsignedBytes(value: bigint, minLength = 0): Uint8Array {
 }
 
 /**
- * 把大整数写成补码大端字节。
+ * 将大整数写为补码大端字节。
  *
- * 正数在最高位为 1 时前置一个 `0x00`，以免被读成负数；`0` 写作单字节 `0x00`；负数取其
- * 补码。
+ * 正数最高位为 1 时前置一个 `0x00`，避免被读成负数；`0` 写作单字节 `0x00`；负数取补码。
  */
 function toTwosComplementBytes(value: bigint): Uint8Array {
   if (value >= 0n) {
@@ -460,7 +435,7 @@ function toTwosComplementBytes(value: bigint): Uint8Array {
 /**
  * 求大整数编码前的字节序列：去掉符号位后按 8 位向上取整。
  *
- * `0` 与 `-1` 得到空序列；`-255` 的位长度与 `255` 相同，截取补码的低位字节得到 `0x01`。
+ * `0` 与 `-1` 得到空序列；`-255` 的位长度与 `255` 相同，截取补码低位得到 `0x01`。
  */
 function toIntegerBytes(value: bigint): Uint8Array {
   const bits = bitLength(value);
@@ -481,7 +456,7 @@ function toIntegerBytes(value: bigint): Uint8Array {
   return bytes;
 }
 
-/** 把字节序列按无符号大端读成大整数。 */
+/** 将字节序列按无符号大端读为大整数。 */
 function fromUnsignedBytes(bytes: Uint8Array): bigint {
   const hex = Array.from(bytes, (byte) =>
     byte.toString(16).padStart(2, "0"),

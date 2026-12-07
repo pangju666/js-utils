@@ -1,3 +1,19 @@
+/*
+ * Copyright 2002-2024 the original author or authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 import { sha224, sha256, sha384, sha512 } from "@noble/hashes/sha2.js";
 import forge from "node-forge";
 
@@ -10,11 +26,11 @@ import {
   encodeHexString,
 } from "./encoding";
 
-/** 签名算法名，与 Java `Signature.getInstance` 一致。 */
+/** 签名算法名 */
 export type RsaSignatureAlgorithm =
   "SHA224withRSA" | "SHA256withRSA" | "SHA384withRSA" | "SHA512withRSA";
 
-/** 全部签名算法名，顺序与 Java 端枚举一致。 */
+/** 签名算法名 */
 export const RSA_SIGNATURE_ALGORITHMS = [
   "SHA224withRSA",
   "SHA256withRSA",
@@ -33,28 +49,21 @@ const DIGEST_ALGORITHMS: Record<
   SHA512withRSA: { name: "sha512", digest: sha512 },
 };
 
-/** 字符串转 UTF-8 字节用的编码器。 */
 const utf8Encoder = new TextEncoder();
 
-/**
- * 把待签数据统一成字节序列，字符串按 UTF-8 编码。
- */
+/** 字符串按 UTF-8 编码，字节序列原样返回。 */
 function toBytes(data: Uint8Array | string): Uint8Array {
   return typeof data === "string" ? utf8Encoder.encode(data) : data;
 }
 
-/**
- * 把字节序列转成 forge 接受的二进制字符串，每个字节对应一个码元。
- */
+/** 转换为 forge 接受的二进制字符串，每字节对应一个码元。 */
 function bytesToBinaryString(bytes: Uint8Array): string {
   let text = "";
   for (const byte of bytes) text += String.fromCharCode(byte);
   return text;
 }
 
-/**
- * 把 forge 返回的二进制字符串还原成字节序列。
- */
+/** 将 forge 返回的二进制字符串还原为字节序列。 */
 function binaryStringToBytes(text: string): Uint8Array {
   const bytes = new Uint8Array(text.length);
   for (let index = 0; index < text.length; index++) {
@@ -63,9 +72,7 @@ function binaryStringToBytes(text: string): Uint8Array {
   return bytes;
 }
 
-/**
- * 按算法名计算摘要。
- */
+/** 按算法名计算摘要。 */
 function digestOf(
   algorithm: RsaSignatureAlgorithm,
   data: Uint8Array,
@@ -77,12 +84,7 @@ function digestOf(
   return entry.digest(data);
 }
 
-/**
- * 构造 forge 签名接口需要的摘要对象。
- *
- * forge 只用到对象的 `algorithm` 与 `digest()` 两项，摘要本身由 `@noble/hashes`
- * 算出后原样交给它填充 DigestInfo。
- */
+/** 构造 forge 签名接口所需的摘要对象，摘要由 `@noble/hashes` 计算后交给它填充 DigestInfo。 */
 function toMessageDigest(
   algorithm: RsaSignatureAlgorithm,
   data: Uint8Array,
@@ -94,25 +96,19 @@ function toMessageDigest(
   } as unknown as forge.md.MessageDigest;
 }
 
-/**
- * 把密钥入参统一成公钥对象。
- */
+/** 将密钥入参统一为公钥对象。 */
 function resolvePublicKey(key: RsaPublicKey): forge.pki.rsa.PublicKey {
   return typeof key === "string" || key instanceof Uint8Array
     ? parseRsaPublicKey(key)
     : key;
 }
 
-/**
- * 把密钥入参统一成私钥对象。
- */
+/** 将密钥入参统一为私钥对象。 */
 function resolvePrivateKey(key: RsaPrivateKey): forge.pki.rsa.PrivateKey {
   return typeof key === "string" || key instanceof Uint8Array
     ? parseRsaPrivateKey(key)
     : key;
 }
-
-/* -------------------- 签名 -------------------- */
 
 /**
  * 用指定算法签名，返回字节序列。
@@ -130,7 +126,7 @@ function resolvePrivateKey(key: RsaPrivateKey): forge.pki.rsa.PrivateKey {
  * ```ts
  * const { privateKey, publicKey } = generateRsaKeyPair();
  * const signature = rsaSign(privateKey, "hello", "SHA256withRSA");
- * rsaVerify(publicKey, "hello", signature, "SHA256withRSA");  // true
+ * rsaVerify(publicKey, "hello", signature, "SHA256withRSA"); // true
  * ```
  */
 export function rsaSign(
@@ -157,7 +153,7 @@ export function rsaSign(
  * @example
  * ```ts
  * const signature = rsaSignBase64(privateKey, "hello", "SHA256withRSA");
- * rsaVerifyBase64(publicKey, "hello", signature, "SHA256withRSA");  // true
+ * rsaVerifyBase64(publicKey, "hello", signature, "SHA256withRSA"); // true
  * ```
  */
 export function rsaSignBase64(
@@ -169,9 +165,7 @@ export function rsaSignBase64(
 }
 
 /**
- * 用指定算法签名，签名以十六进制文本返回。
- *
- * 输出小写、无前缀，长度为密钥字节数的两倍。
+ * 用指定算法签名，签名以小写十六进制文本返回，无前缀，长度为密钥字节数的两倍。
  *
  * @param privateKey - 私钥 PEM 文本、Base64 文本、DER 字节序列或已解析的密钥对象
  * @param data - 待签数据，字符串按 UTF-8 编码
@@ -183,7 +177,7 @@ export function rsaSignBase64(
  * @example
  * ```ts
  * const signature = rsaSignHex(privateKey, "hello", "SHA256withRSA");
- * rsaVerifyHex(publicKey, "hello", signature, "SHA256withRSA");  // true
+ * rsaVerifyHex(publicKey, "hello", signature, "SHA256withRSA"); // true
  * ```
  */
 export function rsaSignHex(
@@ -194,30 +188,25 @@ export function rsaSignHex(
   return encodeHexString(rsaSign(privateKey, data, algorithm));
 }
 
-/* -------------------- 验签 -------------------- */
-
 /**
  * 用指定算法验签。
  *
- * @remarks
- * 签名不匹配、签名长度不对、填充结构损坏一律返回 `false`，不抛异常，便于在
- * 认证流程中直接取用结果。
- *
- * 密钥无法解析时抛出，与签名内容无关的错误不会被当作验签失败吞掉。
+ * 签名不匹配、长度不符或填充结构损坏一律返回 `false`，不抛异常。
+ * 密钥无法解析时抛出，与签名内容无关的错误不会被吞掉。
  *
  * @param publicKey - 公钥 PEM 文本、Base64 文本、DER 字节序列或已解析的密钥对象
  * @param data - 待验数据，字符串按 UTF-8 编码
  * @param signature - 签名字节序列
  * @param algorithm - 签名算法名
- * @returns 签名与数据匹配返回 `true`，否则 `false`
+ * @returns 签名与数据匹配时为 `true`
  * @throws {Error} 公钥无法解析
  * @throws {RangeError} 算法名不在支持列表
  *
  * @example
  * ```ts
  * const signature = rsaSign(privateKey, "hello", "SHA256withRSA");
- * rsaVerify(publicKey, "hello", signature, "SHA256withRSA");   // true
- * rsaVerify(publicKey, "hello!", signature, "SHA256withRSA");  // false
+ * rsaVerify(publicKey, "hello", signature, "SHA256withRSA");  // true
+ * rsaVerify(publicKey, "hello!", signature, "SHA256withRSA"); // false
  * ```
  */
 export function rsaVerify(
@@ -246,7 +235,7 @@ export function rsaVerify(
  * @param data - 待验数据，字符串按 UTF-8 编码
  * @param signature - Base64 编码的签名
  * @param algorithm - 签名算法名
- * @returns 签名与数据匹配返回 `true`，否则 `false`
+ * @returns 签名与数据匹配时为 `true`
  * @throws {Error} 公钥无法解析
  * @throws {RangeError} 算法名不在支持列表
  *
@@ -271,7 +260,7 @@ export function rsaVerifyBase64(
  * @param data - 待验数据，字符串按 UTF-8 编码
  * @param signature - 十六进制编码的签名
  * @param algorithm - 签名算法名
- * @returns 签名与数据匹配返回 `true`，否则 `false`
+ * @returns 签名与数据匹配时为 `true`
  * @throws {Error} 公钥无法解析
  * @throws {Error} 签名含非十六进制字符或长度为奇数
  * @throws {RangeError} 算法名不在支持列表

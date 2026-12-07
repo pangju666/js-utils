@@ -1,3 +1,19 @@
+/*
+ * Copyright 2002-2024 the original author or authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 import { isNotBlankString } from "./predicate";
 import { isString } from "es-toolkit/predicate";
 
@@ -579,36 +595,23 @@ export const FTP_URL = new RegExp(`^(?:${FTP_URL_SOURCE})$`, "u");
 export const FILE_URL =
   /^(?:file:\/\/(?:localhost|(?:[a-zA-Z0-9.-]+(?::[0-9]+)?)|)?\/(?:[A-Za-z]:)?(?:%[0-9a-fA-F]{2}|[-._~!$&'()*+,;=:@/\\\w])*)$/;
 
-/* -------------------------------------------------------------------------- */
-/* 匹配辅助                                                                    */
-/* -------------------------------------------------------------------------- */
-
 /**
- * 查找字符串中所有匹配的子串，按出现顺序返回每个匹配的**完整文本**。
+ * 查找字符串中所有匹配的子串，按出现顺序返回完整匹配文本。
  *
- * 「搜索」语义：不加任何锚点，命中位置可以是字符串中任意一处，因此 `"a1b22"` 能拿到
- * `["1", "22"]`。
+ * 不添加锚点，任意位置均可命中。内部克隆正则并补 `g`，入参的 `lastIndex` 不被修改，
+ * 也不作为起点。零长度匹配按规范前进一位。空串与纯空白串直接返回空数组。
  *
- * @remarks
- * 无论入参是不是全局模式，内部都会克隆一份新正则（补上 `g`、`lastIndex` 归零）再匹配，
- * 所以入参的 `lastIndex` 既不被修改，也不会被当成起点——传一个 `lastIndex = 2` 的全局
- * 正则进来，仍然从头搜。
- *
- * 零长度匹配按规范自动前进一位，`(?:)` 这类写法不会死循环。
- *
- * 空串与纯空白串直接返回空数组，即使正则本身能匹配空白也不会命中。
- *
- * @param pattern - 正则表达式，可以是 `RegExp` 对象，也可以是字符串形式的正则源
- * @param str - 待查找的目标字符串
- * @returns 所有匹配子串组成的新数组；没有匹配时为空数组
- * @throws {TypeError} `pattern` 既不是 `RegExp` 也不是字符串，或字符串形式的正则为空/纯空白
+ * @param pattern - `RegExp` 对象，或字符串形式的正则源
+ * @param str - 待查找的字符串
+ * @returns 匹配文本数组；无匹配时为空数组
+ * @throws {TypeError} `pattern` 类型不符，或字符串形式为空白
  * @throws {SyntaxError} 字符串形式的正则语法非法
  *
  * @example
  * ```ts
- * findAllMatches(/\d+/g, "a1b22c333");      // ["1", "22", "333"]
- * findAllMatches("<(\\w+)>", "a<b>c<d>");   // ["<b>", "<d>"]
- * findAllMatches(/\d+/, "abc");             // []
+ * findAllMatches(/\d+/g, "a1b22c333");    // ["1", "22", "333"]
+ * findAllMatches("<(\\w+)>", "a<b>c<d>"); // ["<b>", "<d>"]
+ * findAllMatches(/\d+/, "abc");           // []
  * ```
  */
 export function findAllMatches(pattern: RegExp | string, str: string): string[] {

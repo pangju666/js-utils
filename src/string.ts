@@ -1,14 +1,29 @@
+/*
+ * Copyright 2002-2024 the original author or authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 import { isNotBlankString } from "./predicate";
 import { uniq } from "es-toolkit/array";
 
 /**
- * 过滤空白字符串，返回仅含有效内容的新数组。
+ * 过滤数组中的空白字符串，不修改入参。
  *
- * 空白判定委托给 {@link isNotBlankString}：先 `trim()` 再判断长度，因此 `""`、
- * `"   "`、`"\t\n"` 均被剔除。原数组不被修改。
+ * 空白判定见 {@link isNotBlankString}。
  *
- * @param values - 待过滤的字符串数组。传入非数组（`null`、`undefined`）时返回空数组，不抛出异常
- * @returns 非空白字符串组成的新数组，保持原有相对顺序
+ * @param values - 待过滤的字符串数组；非数组返回空数组
+ * @returns 非空白字符串组成的新数组，保持原相对顺序
  *
  * @example
  * ```ts
@@ -23,13 +38,12 @@ export function getNotBlankStrings(values: string[]): string[] {
 }
 
 /**
- * 过滤空白字符串并去重，返回新数组。
+ * 过滤空白字符串并去重，先过滤后去重，不修改入参。
  *
- * 执行顺序为先过滤、后去重。`uniq` 保留每个值首次出现的位置，因此结果顺序为各非空白
- * 字符串首次出现所形成的序列。原数组不被修改。
+ * 重复值保留首次出现的下标。
  *
- * @param values - 待处理的字符串数组。传入非数组（`null`、`undefined`）时返回空数组，不抛出异常
- * @returns 去重后的非空白字符串数组，保持首次出现的顺序
+ * @param values - 待处理的字符串数组；非数组返回空数组
+ * @returns 去重后的非空白字符串数组，按首次出现顺序排列
  *
  * @example
  * ```ts

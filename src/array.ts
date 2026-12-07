@@ -1,27 +1,35 @@
+/*
+ * Copyright 2002-2024 the original author or authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 /**
- * 查找数组中所有等于目标值的元素下标。
+ * 查找数组中所有匹配元素的下标。
  *
- * @remarks
- * 比较语义为 SameValueZero，即 `===` 与 `Object.is()` 的并集：
+ * 比较语义为 SameValueZero：`NaN` 与 `NaN` 相等，`+0` 与 `-0` 相等，对象按引用比较。
+ * 扫描整个数组，不在首个匹配处终止。
  *
- * - `NaN` 与 `NaN` 判定相等，`Array.prototype.indexOf()` 不具备该行为；
- * - `+0` 与 `-0` 判定相等；
- * - 对象按引用比较，不进行深度比较。
- *
- * 与 `indexOf()` 的另一差异是不在首个匹配处终止，而是扫描至数组末尾，因此返回全部
- * 匹配位置。下标按升序排列；元素重复出现时，每个位置各计入一次。
- *
- * @param array - 待搜索的数组。传入非数组（`null`、`undefined`、类数组对象）时返回空数组，不抛出异常
- * @param searchElement - 要查找的元素，支持 `NaN`
- * @param fromIndex - 起始下标，默认 `0`。负数按 `0` 处理，小数向下取整，非数字按 `0` 处理
- * @returns 全部匹配下标组成的数组；无匹配或入参非法时返回空数组
+ * @param array - 待搜索的数组；非数组返回空数组
+ * @param searchElement - 目标元素
+ * @param fromIndex - 起始下标，默认 `0`；负数按 `0` 处理，小数截断
+ * @returns 匹配下标组成的升序数组；无匹配时返回空数组
  *
  * @example
  * ```ts
  * findAllIndexes(["a", "b", "a"], "a");    // [0, 2]
  * findAllIndexes(["a", "b", "a"], "a", 1); // [2]
  * findAllIndexes([NaN, 1, NaN], NaN);      // [0, 2]
- * findAllIndexes([{ id: 1 }], { id: 1 });  // []，对象按引用比较
  * ```
  */
 export function findAllIndexes<T>(

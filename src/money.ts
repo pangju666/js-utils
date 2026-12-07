@@ -1,3 +1,19 @@
+/*
+ * Copyright 2002-2024 the original author or authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 import { isNil } from "es-toolkit/predicate";
 
 /** 中文数字，下标即面值。 */
@@ -23,13 +39,13 @@ const CN_SECTION_UNITS = ["", "万", "亿", "万亿", "亿亿"] as const;
 /** 小数单位，分别为角、分。 */
 const CN_DECIMAL_UNITS = ["角", "分"] as const;
 
-/** 十进制金额字面量：可选符号、整数部分、可选小数部分。 */
+/** 小数单位，分别为角、分。 */
 const AMOUNT_PATTERN = /^([+-])?(\d+)(?:\.(\d+))?$/;
 
 /**
  * 解析后的金额。
  *
- * `cents` 只保留两位小数，`thirdDigit` 是第三位小数，供 {@link roundHalfUp} 舍入到分。
+ * `cents` 只保留两位小数，`thirdDigit` 为第三位小数，供 {@link roundHalfUp} 舍入到分。
  */
 interface ParsedAmount {
   readonly negative: boolean;
@@ -39,15 +55,13 @@ interface ParsedAmount {
 }
 
 /**
- * 把 `number` 转成十进制字面量。
+ * 将 `number` 转为十进制字面量，供正则解析。
  *
- * `String(value)` 给出的是最短可逆十进制表示，`0.1` 就是 `"0.1"`，不会被展开成长串的
- * 二进制近似。指数形式需要展开后再交给正则：
- * 小于 `1e-6` 的走 `toFixed`，`1e21` 及以上此时全是整数，直接由 `BigInt` 展开。
+ * `String(value)` 给出最短可逆十进制表示；指数形式需展开后交给正则。
  *
  * @param value - 待转换的数值
  * @returns 十进制字面量
- * @throws RangeError `value` 为 `NaN` 或 `±Infinity`
+ * @throws {RangeError} `value` 为 `NaN` 或 `±Infinity`
  */
 function numberToDecimalText(value: number): string {
   if (!Number.isFinite(value)) {
@@ -69,7 +83,7 @@ function numberToDecimalText(value: number): string {
  *
  * @param amount - 金额，`number` 或十进制字符串
  * @returns 解析结果；字符串格式不合法时返回 `null`
- * @throws RangeError `amount` 为 `number` 且不是有限数值
+ * @throws {RangeError} `amount` 为 `number` 且不是有限数值
  */
 function parseAmount(amount: number | string): ParsedAmount | null {
   const text =
@@ -95,20 +109,18 @@ function parseAmount(amount: number | string): ParsedAmount | null {
 }
 
 /**
- * 按 HALF_UP 把第三位小数舍入到分。
+ * 按 HALF_UP 将第三位小数舍入到分：`5` 及以上进位，其余舍去。
  *
- * 只看第三位：`5` 及以上进位，`4` 及以下舍去。
- *
- * @param cents - 前两位小数，取值 0–99
- * @param thirdDigit - 第三位小数，取值 0–9
- * @returns 舍入后的分值，可能为 `100`（进一位到元）
+ * @param cents - 前两位小数，0–99
+ * @param thirdDigit - 第三位小数，0–9
+ * @returns 舍入后的分值，可能为 `100`（进位到元）
  */
 function roundHalfUp(cents: number, thirdDigit: number): number {
   return thirdDigit >= 5 ? cents + 1 : cents;
 }
 
 /**
- * 给整数部分加千位分隔符。
+ * 为整数部分添加千位分隔符。
  *
  * @param value - 非负整数
  * @returns 形如 `1,234,567` 的字符串
@@ -126,9 +138,9 @@ function groupThousands(value: bigint): string {
 }
 
 /**
- * 把四位以内的节转成中文。
+ * 将四位以内的节转为中文。
  *
- * 节内零只补一次，末尾零不补，因此 `3050` 得到 `叁仟零伍拾`、`20` 得到 `贰拾`。
+ * 节内零只补一次，末尾零不补。
  *
  * @param section - 0–9999 的节值
  * @returns 中文字符串，`0` 返回空串
@@ -155,14 +167,13 @@ function sectionToChinese(section: number): string {
 }
 
 /**
- * 把整数部分转成中文大写。
+ * 将整数部分转为中文大写。
  *
- * 从高位到低位逐节拼接：本节小于 `1000`（自身高位为零），或本节之前存在被跳过的全零节时，
- * 在本节前面补一个「零」。这两条缺一不可——前者管 `壹亿零贰拾万`，后者管 `壹亿零壹仟`。
+ * 按四位一节从高位到低位拼接；本节小于 `1000`，或之前存在被跳过的全零节时，在本节前补「零」。
  *
  * @param yuan - 非负整数部分
  * @returns 中文大写整数，`0` 返回 `零`
- * @throws RangeError 节数超过 {@link CN_SECTION_UNITS} 覆盖范围（即 10^20 及以上）
+ * @throws {RangeError} 节数超过 {@link CN_SECTION_UNITS} 覆盖范围（10^20 及以上）
  */
 function integerToChinese(yuan: bigint): string {
   if (yuan === 0n) {
@@ -202,9 +213,9 @@ function integerToChinese(yuan: bigint): string {
 }
 
 /**
- * 把分值转成中文大写。
+ * 将分值转为中文大写。
  *
- * 角为零而分不为零时补「零」，因此 `5` 得到 `零伍分`、`50` 得到 `伍角`。
+ * 角为零而分不为零时补「零」，如 `5` → `零伍分`、`50` → `伍角`。
  *
  * @param cents - 0–99 的分值
  * @returns 中文字符串，`0` 返回空串
@@ -229,31 +240,25 @@ function centsToChinese(cents: number): string {
 }
 
 /**
- * 把金额格式化为带千位分隔符、保留两位小数的字符串。
+ * 将金额格式化为带千位分隔符、保留两位小数的字符串。
  *
- * 舍入规则为 HALF_UP（四舍五入到分），与 {@link toChineseMoney} 一致：`0.005` 得 `0.01`，
- * `2.675` 得 `2.68`，`1.999` 得 `2.00`。
+ * 舍入为 HALF_UP（四舍五入到分），与 {@link toChineseMoney} 一致：`0.005` → `0.01`，`2.675` → `2.68`。
  *
- * @remarks
- * `number` 输入按 `String(value)` 的最短十进制表示解析，因此在 `x.xx5` 边界上与「先乘 100
- * 再 `Math.round`」的写法结论可能不同——后者受二进制表示的干扰，例如 `1.005 * 100` 实为
- * `100.49999999999999`。
- *
- * 负零保留符号：`-0.001` 得 `-0.00`。只有 `null`、`undefined`、空串与无法解析的字符串
- * 返回空串。
+ * `number` 输入按最短十进制表示解析，避免「先乘 100 再 `Math.round`」的二进制误差。
+ * 负零保留符号：`-0.001` → `-0.00`。
  *
  * @param amount - 金额，`number` 或十进制字符串
  * @returns 形如 `1,234,567.89` 的字符串；`null`、`undefined`、空串及无法解析的字符串返回空串
- * @throws RangeError `amount` 为 `number` 且不是有限数值
+ * @throws {RangeError} `amount` 为 `number` 且不是有限数值
  *
  * @example
  * ```ts
- * formatMoney(1234567.89);       // "1,234,567.89"
- * formatMoney("100200300.05");   // "100,200,300.05"
- * formatMoney(0.005);            // "0.01"，HALF_UP
- * formatMoney(2.675);            // "2.68"
- * formatMoney(null);             // ""
- * formatMoney(NaN);              // 抛 RangeError
+ * formatMoney(1234567.89);     // "1,234,567.89"
+ * formatMoney("100200300.05"); // "100,200,300.05"
+ * formatMoney(0.005);          // "0.01"
+ * formatMoney(2.675);          // "2.68"
+ * formatMoney(null);           // ""
+ * formatMoney(NaN);            // 抛 RangeError
  * ```
  */
 export function formatMoney(amount?: number | string): string {
@@ -274,32 +279,27 @@ export function formatMoney(amount?: number | string): string {
 }
 
 /**
- * 把金额转换为人民币中文大写。
+ * 将金额转换为人民币中文大写。
  *
- * 整数部分按四位一节、节间以「万」「亿」「万亿」「亿亿」递进；小数部分按 HALF_UP 舍入到分，
- * 角为零而分不为零时补「零」，得 `零伍分` 这样的读法。进位可以穿透到整数：`1.999` 得
- * `贰元整`，`99999999.999` 得 `壹亿元整`。
+ * 整数部分按四位一节，单位依次为「万」「亿」「万亿」「亿亿」；小数部分按 HALF_UP 舍入到分，
+ * 角为零而分不为零时补「零」。进位可穿透到整数：`1.999` → `贰元整`。
  *
- * @remarks
- * 舍入后整段为零（`0`、`0.00`、`-0.004`）统一输出 `零元整`，不带「负」；`-0.005` 舍入后
- * 是一分，得 `负零元零壹分`。
- *
- * 整数部分用 `bigint` 承载，最多五节，达到 10^20 抛 `RangeError`；`number` 与字符串两条
- * 路径走同一道范围检查，不会出现「一个返回空串、一个抛异常」的分歧。
+ * 舍入后整段为零（`0`、`0.00`、`-0.004`）统一输出 `零元整`，不带「负」；`-0.005` → `负零元零壹分`。
+ * 整数部分最多五节，10^20 及以上抛 `RangeError`，`number` 与字符串两条路径行为一致。
  *
  * @param amount - 金额，`number` 或十进制字符串
  * @returns 中文大写金额；`null`、`undefined`、空串及无法解析的字符串返回空串
- * @throws RangeError `amount` 为 `number` 且不是有限数值，或整数部分达到 10^20 及以上
+ * @throws {RangeError} `amount` 不是有限数值，或整数部分达到 10^20 及以上
  *
  * @example
  * ```ts
- * toChineseMoney(1234567.89);      // "壹佰贰拾叁万肆仟伍佰陆拾柒元捌角玖分"
- * toChineseMoney("100200300.05");  // "壹亿零贰拾万零叁佰元零伍分"
- * toChineseMoney(10001);           // "壹万零壹元整"
- * toChineseMoney(-1234.5);         // "负壹仟贰佰叁拾肆元伍角"
- * toChineseMoney(0.05);            // "零元零伍分"
- * toChineseMoney("1.999");         // "贰元整"
- * toChineseMoney(0);               // "零元整"
+ * toChineseMoney(1234567.89);     // "壹佰贰拾叁万肆仟伍佰陆拾柒元捌角玖分"
+ * toChineseMoney("100200300.05"); // "壹亿零贰拾万零叁佰元零伍分"
+ * toChineseMoney(10001);          // "壹万零壹元整"
+ * toChineseMoney(-1234.5);        // "负壹仟贰佰叁拾肆元伍角"
+ * toChineseMoney(0.05);           // "零元零伍分"
+ * toChineseMoney("1.999");        // "贰元整"
+ * toChineseMoney(0);              // "零元整"
  * ```
  */
 export function toChineseMoney(amount: number | string): string {
