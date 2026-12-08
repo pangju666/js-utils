@@ -1,17 +1,17 @@
 /*
- * Copyright 2002-2024 the original author or authors.
+ *   Copyright 2026 pangju666
  *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
+ *    Licensed under the Apache License, Version 2.0 (the "License");
+ *    you may not use this file except in compliance with the License.
+ *    You may obtain a copy of the License at
  *
- *      https://www.apache.org/licenses/LICENSE-2.0
+ *      http://www.apache.org/licenses/LICENSE-2.0
  *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ *    Unless required by applicable law or agreed to in writing, software
+ *    distributed under the License is distributed on an "AS IS" BASIS,
+ *    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *    See the License for the specific language governing permissions and
+ *    limitations under the License.
  */
 
 /** 十进制度转度分秒时，秒所允许的最大小数位数。 */
@@ -353,7 +353,7 @@ export function isOutOfChina(
  * 变换不可逆，反向由 {@link gcj02ToWGS84} 用不动点迭代逼近，往返一次残留厘米级误差。
  * CGCS2000 与 WGS84 在实现中视为同一基准。
  *
- * 偏移量按 `1 / cos(纬度)` 放大，纬度接近 ±90 时因子发散、输出无意义，极区坐标不应使用本函数。
+ * 偏移量按 `1 / cos(纬度)` 放大，纬度接近 ±90 时因子发散、输出无意义，极区坐标不应使用该函数。
  *
  * @param longitude - 经度，十进制度，范围 `[-180, 180]`
  * @param latitude - 纬度，十进制度，范围 `[-90, 90]`

@@ -1,10 +1,4 @@
-/*
- * Copyright (c) 2026. Lorem ipsum dolor sit amet, consectetur adipiscing elit.
- * Morbi non lorem porttitor neque feugiat blandit. Ut vitae ipsum eget quam lacinia accumsan.
- * Etiam sed turpis ac ipsum condimentum fringilla. Maecenas magna.
- * Proin dapibus sapien vel ante. Aliquam erat volutpat. Pellentesque sagittis ligula eget metus.
- * Vestibulum commodo. Ut rhoncus gravida arcu.
- */
+import { runInNewContext } from "node:vm";
 
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -13,15 +7,21 @@ import {
   exportRsaPublicKey,
   generateRsaKeyPair,
 } from "@/crypto";
+import { decodeBase64 } from "@/encoding";
 import {
-  RSA_SIGNATURE_ALGORITHMS,
-  rsaSign,
-  rsaSignBase64,
-  rsaSignHex,
-  rsaVerify,
-  rsaVerifyBase64,
-  rsaVerifyHex,
+  DEFAULT_RSA_SIGNATURE_ALGORITHM,
+  signWithRsa,
+  verifyWithRsa,
 } from "@/signature";
+import type { RsaSignatureAlgorithm } from "@/signature";
+
+/** 源码不再导出算法名列表，测试内固定一份用于参数化。 */
+const ALGORITHMS: readonly RsaSignatureAlgorithm[] = [
+  "SHA224withRSA",
+  "SHA256withRSA",
+  "SHA384withRSA",
+  "SHA512withRSA",
+];
 
 let privateKeyPem: string;
 let publicKeyPem: string;
@@ -36,124 +36,121 @@ beforeAll(() => {
   publicKeyPem = exportRsaPublicKey(pair.publicKey);
 });
 
-describe("RSA_SIGNATURE_ALGORITHMS", () => {
-  it("按 Java 枚举顺序列出四种算法", () => {
-    expect(RSA_SIGNATURE_ALGORITHMS).toEqual([
-      "SHA224withRSA",
-      "SHA256withRSA",
-      "SHA384withRSA",
-      "SHA512withRSA",
-    ]);
+/** 从 PEM 文本取出 DER 字节。 */
+function pemToDer(pem: string): Uint8Array {
+  return decodeBase64(pem.replace(/-----[^-]+-----/g, ""));
+}
+
+describe("DEFAULT_RSA_SIGNATURE_ALGORITHM", () => {
+  it("取 SHA256withRSA", () => {
+    expect(DEFAULT_RSA_SIGNATURE_ALGORITHM).toBe("SHA256withRSA");
   });
 });
 
-describe.each(RSA_SIGNATURE_ALGORITHMS)(
-  "rsaSign / rsaVerify (%s)",
-  (algorithm) => {
-    it("签名长度等于密钥字节数", () => {
-      expect(rsaSign(privateKeyPem, "hello", algorithm)).toHaveLength(128);
-    });
+describe.each(ALGORITHMS)("signWithRsa / verifyWithRsa (%s)", (algorithm) => {
+  it("签名长度等于密钥字节数", () => {
+    expect(signWithRsa(privateKeyPem, "hello", algorithm)).toHaveLength(128);
+  });
 
-    it("签名与验签往返成功", () => {
-      const signature = rsaSign(privateKeyPem, "hello", algorithm);
-      expect(rsaVerify(publicKeyPem, "hello", signature, algorithm)).toBe(true);
-    });
+  it("签名与验签往返成功", () => {
+    const signature = signWithRsa(privateKeyPem, "hello", algorithm);
+    expect(verifyWithRsa(publicKeyPem, "hello", signature, algorithm)).toBe(
+      true,
+    );
+  });
 
-    it("数据被篡改时验签失败", () => {
-      const signature = rsaSign(privateKeyPem, "hello", algorithm);
-      expect(rsaVerify(publicKeyPem, "hello!", signature, algorithm)).toBe(
-        false,
-      );
-    });
+  it("数据被篡改时验签失败", () => {
+    const signature = signWithRsa(privateKeyPem, "hello", algorithm);
+    expect(verifyWithRsa(publicKeyPem, "hello!", signature, algorithm)).toBe(
+      false,
+    );
+  });
 
-    it("签名被篡改时验签失败", () => {
-      const signature = rsaSign(privateKeyPem, "hello", algorithm);
-      signature[0] = (signature[0] ?? 0) ^ 0xff;
-      expect(rsaVerify(publicKeyPem, "hello", signature, algorithm)).toBe(
-        false,
-      );
-    });
-  },
-);
+  it("签名被篡改时验签失败", () => {
+    const signature = signWithRsa(privateKeyPem, "hello", algorithm);
+    signature[0] = (signature[0] ?? 0) ^ 0xff;
+    expect(verifyWithRsa(publicKeyPem, "hello", signature, algorithm)).toBe(
+      false,
+    );
+  });
+});
+
+describe("默认算法", () => {
+  it("省略 algorithm 与显式 SHA256withRSA 产出的签名逐字节相同", () => {
+    expect(signWithRsa(privateKeyPem, "hello")).toEqual(
+      signWithRsa(privateKeyPem, "hello", "SHA256withRSA"),
+    );
+  });
+
+  it("两侧都省略 algorithm 时可验签通过", () => {
+    const signature = signWithRsa(privateKeyPem, "hello");
+    expect(verifyWithRsa(publicKeyPem, "hello", signature)).toBe(true);
+  });
+
+  it("算法与签名端不一致时验签失败", () => {
+    const signature = signWithRsa(privateKeyPem, "hello");
+    expect(
+      verifyWithRsa(publicKeyPem, "hello", signature, "SHA384withRSA"),
+    ).toBe(false);
+  });
+});
 
 describe("字符串与字节序列", () => {
   it("UTF-8 字符串按编码后的字节签名", () => {
-    const signature = rsaSign(privateKeyPem, "你好", "SHA256withRSA");
+    const signature = signWithRsa(privateKeyPem, "你好");
     expect(
-      rsaVerify(
-        publicKeyPem,
-        new TextEncoder().encode("你好"),
-        signature,
-        "SHA256withRSA",
-      ),
+      verifyWithRsa(publicKeyPem, new TextEncoder().encode("你好"), signature),
     ).toBe(true);
   });
 
   it("空数据可以签名并验证", () => {
-    const signature = rsaSign(privateKeyPem, "", "SHA256withRSA");
-    expect(rsaVerify(publicKeyPem, "", signature, "SHA256withRSA")).toBe(true);
+    const signature = signWithRsa(privateKeyPem, "");
+    expect(verifyWithRsa(publicKeyPem, "", signature)).toBe(true);
   });
 
   it("已解析的密钥对象可直接传入", () => {
-    const signature = rsaSign(privateKeyObject, "hello", "SHA512withRSA");
+    const signature = signWithRsa(privateKeyObject, "hello", "SHA512withRSA");
     expect(
-      rsaVerify(publicKeyObject, "hello", signature, "SHA512withRSA"),
+      verifyWithRsa(publicKeyObject, "hello", signature, "SHA512withRSA"),
     ).toBe(true);
+  });
+
+  it("DER 字节序列可作为公钥与私钥", () => {
+    const signature = signWithRsa(pemToDer(privateKeyPem), "hello");
+    expect(verifyWithRsa(pemToDer(publicKeyPem), "hello", signature)).toBe(
+      true,
+    );
   });
 });
 
-describe("Base64 与十六进制形态", () => {
-  it("Base64 签名往返", () => {
-    const signature = rsaSignBase64(privateKeyPem, "hello", "SHA256withRSA");
-    expect(signature).toMatch(/^[A-Za-z0-9+/]+={0,2}$/);
-    expect(
-      rsaVerifyBase64(publicKeyPem, "hello", signature, "SHA256withRSA"),
-    ).toBe(true);
+describe("跨 realm 的字节序列", () => {
+  it("其它 realm 的 Uint8Array 公钥可验签", () => {
+    const OtherRealmUint8Array = runInNewContext(
+      "Uint8Array",
+    ) as typeof Uint8Array;
+    const foreignPublicKey = new OtherRealmUint8Array(pemToDer(publicKeyPem));
+    expect(foreignPublicKey instanceof Uint8Array).toBe(false);
+
+    const signature = signWithRsa(privateKeyPem, "hello");
+    expect(verifyWithRsa(foreignPublicKey, "hello", signature)).toBe(true);
   });
 
-  it("十六进制签名往返", () => {
-    const signature = rsaSignHex(privateKeyPem, "hello", "SHA256withRSA");
-    expect(signature).toMatch(/^[0-9a-f]{256}$/);
-    expect(
-      rsaVerifyHex(publicKeyPem, "hello", signature, "SHA256withRSA"),
-    ).toBe(true);
-  });
+  it("其它 realm 的 Uint8Array 私钥可签名", () => {
+    const OtherRealmUint8Array = runInNewContext(
+      "Uint8Array",
+    ) as typeof Uint8Array;
+    const foreignPrivateKey = new OtherRealmUint8Array(pemToDer(privateKeyPem));
+    expect(foreignPrivateKey instanceof Uint8Array).toBe(false);
 
-  it("Base64 与十六进制表示同一份签名字节", () => {
-    const signature = rsaSign(privateKeyPem, "hello", "SHA256withRSA");
-    expect(
-      rsaVerifyBase64(
-        publicKeyPem,
-        "hello",
-        rsaSignBase64(privateKeyPem, "hello", "SHA256withRSA"),
-        "SHA256withRSA",
-      ),
-    ).toBe(true);
-    expect(
-      rsaVerifyHex(
-        publicKeyPem,
-        "hello",
-        rsaSignHex(privateKeyPem, "hello", "SHA256withRSA"),
-        "SHA256withRSA",
-      ),
-    ).toBe(true);
-    expect(signature).toHaveLength(128);
-  });
-
-  it("十六进制签名非法时抛错", () => {
-    expect(() =>
-      rsaVerifyHex(publicKeyPem, "hello", "zz", "SHA256withRSA"),
-    ).toThrow();
-    expect(() =>
-      rsaVerifyHex(publicKeyPem, "hello", "abc", "SHA256withRSA"),
-    ).toThrow();
+    const signature = signWithRsa(foreignPrivateKey, "hello");
+    expect(verifyWithRsa(publicKeyPem, "hello", signature)).toBe(true);
   });
 });
 
 describe("异常路径", () => {
   it("不支持的算法名抛 RangeError", () => {
     expect(() =>
-      rsaSign(
+      signWithRsa(
         privateKeyPem,
         "hello",
         "MD5withRSA" as unknown as "SHA256withRSA",
@@ -162,24 +159,17 @@ describe("异常路径", () => {
   });
 
   it("无法解析的私钥抛错", () => {
-    expect(() => rsaSign("not-a-key", "hello", "SHA256withRSA")).toThrow();
+    expect(() => signWithRsa("not-a-key", "hello")).toThrow();
   });
 
   it("无法解析的公钥抛错", () => {
-    const signature = rsaSign(privateKeyPem, "hello", "SHA256withRSA");
-    expect(() =>
-      rsaVerify("not-a-key", "hello", signature, "SHA256withRSA"),
-    ).toThrow();
+    const signature = signWithRsa(privateKeyPem, "hello");
+    expect(() => verifyWithRsa("not-a-key", "hello", signature)).toThrow();
   });
 
   it("长度不符的签名返回 false 而不抛错", () => {
     expect(
-      rsaVerify(
-        publicKeyPem,
-        "hello",
-        new Uint8Array([1, 2, 3]),
-        "SHA256withRSA",
-      ),
+      verifyWithRsa(publicKeyPem, "hello", new Uint8Array([1, 2, 3])),
     ).toBe(false);
   });
 });
