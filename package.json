@@ -57,7 +57,7 @@
     "test:coverage": "vitest run --coverage",
     "eslint": "eslint . --fix",
     "prettier": "prettier --write .",
-    "prepublishOnly": "pnpm run build"
+    "prepublishOnly": "pnpm run build && pnpm run test"
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",
