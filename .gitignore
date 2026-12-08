@@ -24,6 +24,5 @@ pnpm-debug.log*
 *.sw?
 
 .husky
-.stylelintcache
 qodana.yaml
-src/assets/file
+coverage
