@@ -18,5 +18,5 @@
   // 指定需要参与编译的文件目录
   "include": ["src/**/*.ts"],
   // 排除测试文件，避免 d.ts 里混入 describe / it 的引用
-  "exclude": ["src/**/*.test.ts", "src/**/*.spec.ts"]
+  "exclude":["test/**/*"]
 }

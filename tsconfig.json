@@ -33,6 +33,4 @@
     // 构建脚本需要 Node，测试需要 vitest 全局
     "types": ["node", "vitest/globals"]
   },
-  // 指定需要参与编译的文件目录
-  "include": ["src/**/*"]
 }
