@@ -41,7 +41,7 @@ export function isNotEmptyArray<T>(array?: T[]): array is [T, ...T[]] {
  *
  * 仅由空白字符组成的字符串返回 `true`，需排除纯空白内容时用 {@link isNotBlankString}。
  *
- * @param str - 待判断的值，接受 `null` 与 `undefined`
+ * @param value - 待判断的值，接受 `null` 与 `undefined`
  * @returns 长度大于 0 时为 `true`，类型收窄为 `string`
  *
  * @example
@@ -51,8 +51,8 @@ export function isNotEmptyArray<T>(array?: T[]): array is [T, ...T[]] {
  * isNotEmptyString("");    // false
  * ```
  */
-export function isNotEmptyString(str?: string): str is string {
-  return isString(str) && str.length > 0;
+export function isNotEmptyString(value?: unknown): value is string {
+  return isString(value) && value.length > 0;
 }
 
 /**
@@ -60,7 +60,7 @@ export function isNotEmptyString(str?: string): str is string {
  *
  * 执行 `trim()` 后判断长度，仅由空白字符组成的字符串返回 `false`。
  *
- * @param str - 待判断的值，接受 `null` 与 `undefined`
+ * @param value - 待判断的值，接受 `null` 与 `undefined`
  * @returns 去除首尾空白后长度大于 0 时为 `true`，类型收窄为 `string`
  *
  * @example
@@ -69,6 +69,6 @@ export function isNotEmptyString(str?: string): str is string {
  * isNotBlankString("   "); // false
  * ```
  */
-export function isNotBlankString(str?: string): str is string {
-  return isString(str) && str.trim().length > 0;
+export function isNotBlankString(value?: unknown): value is string {
+  return isString(value) && value.trim().length > 0;
 }
