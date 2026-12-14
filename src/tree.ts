@@ -39,11 +39,11 @@ const DEFAULT_TREE_NODE_PROPS: TreeNodeProps = {
   id: "id",
   parentId: "parentId",
   children: "children",
-};
+} as const;
 
 const DEFAULT_TREE_CHILDREN_PROPS: TreeNodeChildrenProps = {
   children: DEFAULT_TREE_NODE_PROPS.children,
-};
+} as const;
 
 /**
  * 将扁平节点数组按 `parentId` 组装成树，返回根节点数组。

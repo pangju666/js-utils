@@ -33,7 +33,11 @@ import { isNotBlankString, isNotEmptyArray } from "./predicate";
  *
  * `parse()` 要求整串被完全消费，带时分秒的输入须由更长的格式先行匹配。
  */
-const DATE_FORMATS = ["yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm", "yyyy-MM-dd"];
+const DATE_FORMATS = [
+  "yyyy-MM-dd HH:mm:ss",
+  "yyyy-MM-dd HH:mm",
+  "yyyy-MM-dd",
+] as const;
 
 /** {@link parseDate} 的配置项。 */
 export interface ParseDateOptions {

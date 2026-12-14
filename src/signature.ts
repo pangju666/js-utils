@@ -36,7 +36,7 @@ export type RsaSignatureAlgorithm =
  * 作用于签名与验签，改动后省略参数的既有签名将验签失败。
  */
 export const DEFAULT_RSA_SIGNATURE_ALGORITHM: RsaSignatureAlgorithm =
-  "SHA256withRSA";
+  "SHA256withRSA" as const;
 
 /**
  * 算法名到摘要函数与 `pki.oids` 键名的映射。
@@ -56,7 +56,7 @@ const DIGEST_ALGORITHMS: Record<
   SHA256withRSA: { name: "sha256", digest: sha256 },
   SHA384withRSA: { name: "sha384", digest: sha384 },
   SHA512withRSA: { name: "sha512", digest: sha512 },
-};
+} as const;
 
 /**
  * 判断入参是二进制数据而不是已解析的密钥对象。

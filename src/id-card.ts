@@ -18,7 +18,7 @@ import { isNotBlankString } from "./predicate";
 import { ID_CARD } from "./regexp";
 
 /** 18 位身份证校验码表，下标为加权和对 11 取模的结果。 */
-const VERIFY_CODE = "10X98765432";
+const VERIFY_CODE = "10X98765432" as const;
 
 /** 前 17 位加权因子。 */
 const VERIFY_CODE_WEIGHT = [
@@ -26,7 +26,7 @@ const VERIFY_CODE_WEIGHT = [
 ] as const;
 
 /** 出生年份下限。 */
-const MIN_YEAR = 1920;
+const MIN_YEAR = 1920 as const
 
 /** 15 位身份证格式：全数字。 */
 const ID_CARD_15 = /^\d{15}$/;

@@ -15,9 +15,9 @@
  */
 
 /** 十进制度转度分秒时，秒所允许的最大小数位数。 */
-export const MAX_SECONDS_FRACTION_DIGITS = 6;
+export const MAX_SECONDS_FRACTION_DIGITS = 6 as const;
 
-const SIXTY = 60n;
+const SIXTY = 60n as const;
 
 /**
  * 将整数部分补足两位，小数部分原样保留。
@@ -147,7 +147,7 @@ export interface Coordinate {
 }
 
 /** 克拉索夫斯基椭球长半轴，单位：米。 */
-export const KRASOVSKY_A = 6378245;
+export const KRASOVSKY_A = 6378245 as const;
 
 /** 克拉索夫斯基椭球的扁率，1 / 298.3。 */
 const KRASOVSKY_FLATTENING = 1 / 298.3;
@@ -161,19 +161,19 @@ export const KRASOVSKY_EE =
   2 * KRASOVSKY_FLATTENING - KRASOVSKY_FLATTENING ** 2;
 
 /** GCJ02 反算的最大迭代次数。 */
-const MAX_INVERSE_ITERATIONS = 5;
+const MAX_INVERSE_ITERATIONS = 5 as const;
 
 /** GCJ02 反算的收敛阈值，单位：度。1e-10 度约合 1.1 厘米。 */
-const INVERSE_CONVERGENCE_TOLERANCE = 1e-10;
+const INVERSE_CONVERGENCE_TOLERANCE = 1e-10 as const;
 
 /** 中国边界判定使用的默认容差，单位：度。1e-5 度约合 1.1 米。 */
-const DEFAULT_CHINA_BOUNDARY_TOLERANCE_DEG = 1e-5;
+const DEFAULT_CHINA_BOUNDARY_TOLERANCE_DEG = 1e-5 as const;
 
 /** 中国边界判定使用的默认容差，单位：度。1e-5 度约合 1.1 米。 */
-const CHINA_MIN_LONGITUDE = 72.004;
-const CHINA_MAX_LONGITUDE = 137.8347;
-const CHINA_MIN_LATITUDE = 0.8293;
-const CHINA_MAX_LATITUDE = 55.8271;
+const CHINA_MIN_LONGITUDE = 72.004 as const;
+const CHINA_MAX_LONGITUDE = 137.8347 as const;
+const CHINA_MIN_LATITUDE = 0.8293 as const;
+const CHINA_MAX_LATITUDE = 55.8271 as const;
 
 /**
  * 校验经纬度的类型与取值范围。

@@ -29,25 +29,28 @@ import {
   isString,
   isUndefined,
 } from "es-toolkit/predicate";
-import { isNotBlankString, isNotEmptyArray } from "./predicate";
+import { isNotBlankString } from "./predicate";
 
 /** 无法识别文件类型时使用的默认 MIME 类型。 */
-export const OCTET_STREAM_MIME_TYPE = "application/octet-stream";
+export const OCTET_STREAM_MIME_TYPE = "application/octet-stream" as const;
 
 /** 从 MIME 串中提取 `charset` 参数，允许值被双引号包裹。 */
 const MIME_TYPE_CHARSET_REGEX = /charset\s*=\s*"?([^"\s;]+)"?/i;
 
 /** 相邻字节单位之间的换算比值。 */
-const BYTE_UNIT_RATIO = 1024;
+const BYTE_UNIT_RATIO = 1024 as const;
 
 /** 字节单位表，下标即 1024 的幂次。 */
-const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB"];
+const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB"] as const;
 
 /** 二进制载体检测函数接受的类型名，用于拼接入参错误提示。 */
 const DEFAULT_EXPECTED_TYPES = ["Blob", "Uint8Array", "ArrayBuffer"];
 
 /** {@link formatByteSize} 接受的类型名，在二进制载体之外额外包含 `number`。 */
-const DEFAULT_FORMAT_EXPECTED_TYPES = ["number", ...DEFAULT_EXPECTED_TYPES];
+const DEFAULT_FORMAT_EXPECTED_TYPES = [
+  "number",
+  ...DEFAULT_EXPECTED_TYPES,
+];
 
 /**
  * 构造入参类型不受支持时的 `TypeError`。

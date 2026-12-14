@@ -248,10 +248,10 @@ export function isBase64UrlSafe(input: string): boolean {
 }
 
 /** 小写十六进制字符表，下标即数值。 */
-const HEX_DIGITS_LOWER = "0123456789abcdef";
+const HEX_DIGITS_LOWER = "0123456789abcdef" as const;
 
 /** 大写十六进制字符表，下标即数值。 */
-const HEX_DIGITS_UPPER = "0123456789ABCDEF";
+const HEX_DIGITS_UPPER = "0123456789ABCDEF" as const;
 
 /** 字节码到十六进制数值的映射，`-1` 表示非十六进制字符。 */
 const HEX_VALUE = Int8Array.from({ length: 256 }, (_, code) => {
