@@ -111,10 +111,10 @@ describe("getMimeType / getExtension", () => {
     await expect(getExtension(PNG_BYTES)).resolves.toBe("png");
   });
 
-  it("无法识别时分别回退到 octet-stream 与空串", async () => {
+  it("无法识别时分别回退到 octet-stream 与 undefined", async () => {
     const text = new TextEncoder().encode("hello");
     await expect(getMimeType(text)).resolves.toBe("application/octet-stream");
-    await expect(getExtension(text)).resolves.toBe("");
+    await expect(getExtension(text)).resolves.toBe(undefined);
   });
 
   it("入参类型不符时 reject TypeError", async () => {
@@ -126,6 +126,58 @@ describe("getMimeType / getExtension", () => {
     );
   });
 });
+
+describe("getExtension 文件名 / URL 解析（字符串入参）", () => {
+  it("普通文件名返回小写后缀", async () => {
+    await expect(getExtension("report.pdf")).resolves.toBe("pdf");
+    await expect(getExtension("IMAGE.PNG")).resolves.toBe("png");
+  });
+
+  it("从多级路径中取最后一段（兼容 / 与 \\）", async () => {
+    await expect(getExtension("/a/b/c/document.docx")).resolves.toBe("docx");
+    await expect(getExtension("C:\\dir\\file.xlsx")).resolves.toBe("xlsx");
+  });
+
+  it("去掉 query 参数与 hash 片段后再解析", async () => {
+    await expect(getExtension("report.pdf?x=1")).resolves.toBe("pdf");
+    await expect(getExtension("report.pdf#page=2")).resolves.toBe("pdf");
+    await expect(getExtension("report.pdf?x=1#page=2")).resolves.toBe("pdf");
+  });
+
+  it("多点后缀取最后一段", async () => {
+    await expect(getExtension("archive.tar.gz")).resolves.toBe("gz");
+  });
+
+  it("无后缀时返回 undefined", async () => {
+    await expect(getExtension("README")).resolves.toBeUndefined();
+  });
+
+  it("隐藏文件（点在首位）返回 undefined", async () => {
+    await expect(getExtension(".gitignore")).resolves.toBeUndefined();
+  });
+
+  it("点在末尾时返回 undefined", async () => {
+    await expect(getExtension("foo.")).resolves.toBeUndefined();
+  });
+
+  it("纯点文件名返回 undefined", async () => {
+    await expect(getExtension(".")).resolves.toBeUndefined();
+    await expect(getExtension("..")).resolves.toBeUndefined();
+  });
+
+  it("空串与纯空白返回 undefined", async () => {
+    await expect(getExtension("")).resolves.toBeUndefined();
+    await expect(getExtension("   ")).resolves.toBeUndefined();
+  });
+
+  it("带中文与编码空格的文件名仍能解析后缀", async () => {
+    await expect(getExtension("季度 报告.pdf")).resolves.toBe("pdf");
+    await expect(
+      getExtension("https://example.com/季度%20报告.docx"),
+    ).resolves.toBe("docx");
+  });
+});
+
 
 describe("getMimeTypeCharset", () => {
   it("从 MIME 串中提取 charset", async () => {
