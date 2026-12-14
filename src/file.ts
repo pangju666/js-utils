@@ -29,10 +29,10 @@ import {
   isString,
   isUndefined,
 } from "es-toolkit/predicate";
-import { isNotBlankString } from "./predicate";
+import { isNotBlankString, isNotEmptyArray } from "./predicate";
 
-/** 无法识别文件类型时 {@link getMimeType} 的返回值。 */
-const DEFAULT_MIME_TYPE = "application/octet-stream";
+/** 无法识别文件类型时使用的默认 MIME 类型。 */
+export const OCTET_STREAM_MIME_TYPE = "application/octet-stream";
 
 /** 从 MIME 串中提取 `charset` 参数，允许值被双引号包裹。 */
 const MIME_TYPE_CHARSET_REGEX = /charset\s*=\s*"?([^"\s;]+)"?/i;
@@ -195,31 +195,52 @@ export async function getMimeType(
   value: Blob | Uint8Array | ArrayBuffer,
   options?: FileTypeOptions,
 ): Promise<string> {
-  return (await detectFileType(value, options))?.mime ?? DEFAULT_MIME_TYPE;
+  return (await detectFileType(value, options))?.mime ?? OCTET_STREAM_MIME_TYPE;
 }
 
 /**
- * 检测二进制载体对应的文件扩展名，不带前导点。
+ * 检测文件对应的扩展名（不带前导点，小写）。
  *
- * 无法识别时返回 `""`：扩展名没有等价的未知占位值，空串同时表示「无扩展名」与「无法识别」。
- * 纯文本类文件同样返回空串。
+ * 入参为字符串时，按文件名（或 URL）解析后缀；入参为二进制载体时，
+ * 依据文件魔数（magic number）识别类型。
  *
- * @param value - 待检测的二进制载体
+ * 字符串无后缀、隐藏文件（如 `.gitignore`），或二进制载体无魔数签名特征
+ * （如纯文本）、类型无法识别时，返回 `undefined`。
+ *
+ * @param value - 文件名/URL，或 Blob / Uint8Array / ArrayBuffer 二进制载体
  * @param options - 透传给 file-type 的选项
- * @returns 扩展名，如 `"png"`；无法识别时为 `""`
- * @throws {TypeError} `value` 类型不受支持
+ * @returns 扩展名（如 `"png"`）；无法识别时为 `undefined`
+ * @throws {TypeError} 二进制载体类型不受支持
  *
  * @example
  * ```ts
  * await getExtension(new Blob([pngBytes])); // "png"
- * await getExtension(new Blob(["hello"]));  // ""
+ * await getExtension(new Blob(["hello"]));  // undefined
+ * await getExtension("report.pdf");         // "pdf"
  * ```
  */
 export async function getExtension(
-  value: Blob | Uint8Array | ArrayBuffer,
+  value: Blob | Uint8Array | ArrayBuffer | string,
   options?: FileTypeOptions,
-): Promise<string> {
-  return (await detectFileType(value, options))?.ext ?? "";
+): Promise<string | undefined> {
+  if (isString(value)) {
+    const trimValue = value.trim();
+    if (trimValue.length === 0) {
+      return undefined;
+    }
+
+    const path = trimValue.split(/[?#]/, 1)[0];
+    const name = path.split(/[/\\]/).pop() ?? "";
+
+    const dotIndex = name.lastIndexOf(".");
+    if (dotIndex <= 0 || dotIndex === name.length - 1) {
+      return undefined;
+    }
+
+    return name.slice(dotIndex + 1).toLowerCase();
+  }
+
+  return (await detectFileType(value, options))?.ext ?? undefined;
 }
 
 /**
