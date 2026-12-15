@@ -25,16 +25,16 @@ const toEntryName = (file: string): string => {
 };
 
 const entries = Object.fromEntries(
-  globSync("src/**/*.ts", { exclude: ["**/*.test.ts", "**/*.spec.ts"] }).map(
-    (file) => [toEntryName(file), r(file)],
-  ),
+  globSync("src/**/*.ts", {
+    exclude: (file) => file.endsWith(".test.ts"),
+  }).map((file) => [toEntryName(file), r(file)]),
 );
 
 export default defineConfig({
   plugins: [
     dts({
       include: ["src"],
-      exclude: ["**/*.test.ts", "**/*.spec.ts"],
+      exclude: ["**/*.test.ts"],
       outDirs: "dist/types",
       tsconfigPath: "./tsconfig.build.json",
     }),
