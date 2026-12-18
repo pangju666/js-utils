@@ -2,7 +2,7 @@
 
 > 胖橘 JS 工具库：汇集日期、金额、证件信息、地理坐标、加密摘要、编解码、文件处理、树结构与常用正则等通用工具函数。
 
-![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)
+![License](https://img.shields.io/badge/license-MIT-green.svg)
 ![Node](https://img.shields.io/badge/node-%3E%3D22.12.0-green.svg)
 ![TypeScript](https://img.shields.io/badge/typescript-%5E5.9.3-blue.svg)
 
@@ -294,7 +294,7 @@ pnpm prettier       # Prettier 格式化
 
 ## 许可证
 
-基于 [Apache License 2.0](./LICENSE) 开源。
+基于 [MIT License](./LICENSE) 开源。
 
 ## 链接
 

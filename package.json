@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "author": "pangju666",
   "description": "胖橘 js 工具库",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
