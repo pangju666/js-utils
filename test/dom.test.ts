@@ -128,13 +128,33 @@ describe("downloadFile", () => {
     expect(anchors[0].getAttribute("download")).toBe("报表.xlsx");
   });
 
-  it("未传文件名时 download 为空字符串", () => {
+  it("未传文件名时 download 为 null", () => {
     const { anchors } = trackCreateElement();
     spyClick();
 
     downloadFile("/api/export/report.xlsx");
 
-    expect(anchors[0].getAttribute("download")).toBe("");
+    expect(anchors[0].getAttribute("download")).toBe(null);
+  });
+
+  it("设置 type 属性为传入的 MIME 类型，并去掉首尾空白", () => {
+    const { anchors } = trackCreateElement();
+    spyClick();
+
+    downloadFile("/api/export/report.xlsx", "报表.xlsx", "  text/csv  ");
+
+    expect(anchors[0].getAttribute("type")).toBe("text/csv");
+  });
+
+  it("未传或传入空白 MIME 类型时不设置 type 属性", () => {
+    const { anchors } = trackCreateElement();
+    spyClick();
+
+    downloadFile("/api/export/report.xlsx", "报表.xlsx");
+    expect(anchors[0].getAttribute("type")).toBeNull();
+
+    downloadFile("/api/export/report.xlsx", "报表.xlsx", "   ");
+    expect(anchors[1].getAttribute("type")).toBeNull();
   });
 
   it("接受 blob URL", () => {

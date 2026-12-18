@@ -268,7 +268,7 @@ const ok = await copyToClipboard("待复制文本");
 
 | 函数 | 说明 |
 | --- | --- |
-| `downloadFile(url, filename?)` | 触发浏览器下载，非浏览器环境调用抛错 |
+| `downloadFile(url, filename?, mimeType?)` | 触发浏览器下载，非浏览器环境调用抛错 |
 | `copyToClipboard(text)` | 复制文本到剪贴板，优先 `navigator.clipboard`，旧环境降级 `execCommand`，返回是否成功 |
 
 ## 工程脚本

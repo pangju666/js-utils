@@ -14,7 +14,7 @@
  *    limitations under the License.
  */
 
-import { isBrowser, isString } from "es-toolkit/predicate";
+import { isBrowser, isFunction, isString } from "es-toolkit/predicate";
 import { isNotBlankString } from "./predicate";
 
 /**
@@ -29,6 +29,8 @@ import { isNotBlankString } from "./predicate";
  *
  * @param url - 下载地址；空白字符串直接返回，不构造元素
  * @param filename - 建议的文件名，默认空字符串；跨域时该值不生效
+ * @param mimeType - 链接资源的 MIME 类型提示，写入 `<a>` 的 `type` 属性；默认省略，空白字符串忽略。
+ *   该属性仅为类型提示，不强制浏览器按对应类型处理下载，跨域时同样不保证生效
  * @throws {Error} 非浏览器环境（SSR）调用
  *
  * @example
@@ -36,11 +38,11 @@ import { isNotBlankString } from "./predicate";
  * downloadFile("/api/export/report.xlsx", "报表.xlsx");
  *
  * const objectUrl = URL.createObjectURL(blob);
- * downloadFile(objectUrl, "导出.csv");
+ * downloadFile(objectUrl, "导出.csv", "text/csv");
  * URL.revokeObjectURL(objectUrl);
  * ```
  */
-export function downloadFile(url: string, filename: string = ""): void {
+export function downloadFile(url: string, filename?: string, mimeType?: string): void {
   if (!isBrowser()) {
     throw new Error("downloadFile 只能在浏览器环境调用");
   }
@@ -51,12 +53,15 @@ export function downloadFile(url: string, filename: string = ""): void {
 
   const a = document.createElement("a");
   a.href = url;
-  a.download = isNotBlankString(filename) ? filename.trim() : "";
-  // 跨域时 download 失效，用新标签兜底，避免整个页面被导航走
+  if (isNotBlankString(filename)) {
+    a.download = filename.trim();
+  }
+  if (isNotBlankString(mimeType)) {
+    a.type = mimeType.trim();
+  }
   a.target = "_blank";
   a.style.display = "none";
 
-  // Safari / iOS 要求元素在文档中，脱离文档的 click() 不会触发下载
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -91,8 +96,7 @@ export async function copyToClipboard(text: string) {
     return false;
   }
 
-  // navigator.clipboard 只在安全上下文（https / localhost）可用
-  if (navigator.clipboard?.writeText) {
+  if (isFunction(navigator.clipboard?.writeText)) {
     try {
       await navigator.clipboard.writeText(text);
       return true;
@@ -120,7 +124,6 @@ export async function copyToClipboard(text: string) {
   // iOS Safari 上 select() 不可靠，需要显式设置选区
   textArea.setSelectionRange(0, textArea.value.length);
 
-  // execCommand 已被标记废弃，但仍是旧环境唯一的同步复制手段
   const copied = document.execCommand("copy");
   textArea.remove();
 
