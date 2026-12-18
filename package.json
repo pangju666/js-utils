@@ -59,6 +59,26 @@
     "prettier": "prettier --write .",
     "prepublishOnly": "pnpm run build && pnpm run test"
   },
+  "peerDependencies": {
+    "@file-type/av": "^0.3.1",
+    "@file-type/cfbf": "^0.2.2",
+    "@file-type/pdf": "^0.3.0",
+    "@file-type/xml": "^1.2.0"
+  },
+  "peerDependenciesMeta": {
+    "@file-type/av": {
+      "optional": true
+    },
+    "@file-type/cfbf": {
+      "optional": true
+    },
+    "@file-type/pdf": {
+      "optional": true
+    },
+    "@file-type/xml": {
+      "optional": true
+    }
+  },
   "dependencies": {
     "@noble/hashes": "^2.4.0",
     "base64-js": "^1.5.1",

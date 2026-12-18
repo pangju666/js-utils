@@ -1,4 +1,5 @@
 import {
+  type Detector,
   fileTypeFromBlob,
   fileTypeFromBuffer,
   type FileTypeOptions,
@@ -13,7 +14,7 @@ import {
   isString,
   isUndefined,
 } from "es-toolkit/predicate";
-import { isNotBlankString } from "./predicate";
+import { isNotBlankString, isNotEmptyArray } from "./predicate";
 
 /** 无法识别文件类型时使用的默认 MIME 类型。 */
 export const OCTET_STREAM_MIME_TYPE = "application/octet-stream" as const;
@@ -36,6 +37,59 @@ const DEFAULT_FORMAT_EXPECTED_TYPES = [
   ...DEFAULT_EXPECTED_TYPES,
 ];
 
+/** 内置可选检测器加载结果的缓存 `Promise`；并发调用共享同一次加载。 */
+let customDetectorsPromise: Promise<Detector[]> | undefined;
+
+/**
+ * 动态加载可选的 `@file-type/*` 检测器。
+ *
+ * 每个包单独 `try/catch`：缺失或加载失败时跳过，不中断其余检测器。
+ */
+async function loadCustomDetectors(): Promise<Detector[]> {
+  const detectors: Detector[] = [];
+
+  try {
+    detectors.push((await import("@file-type/av")).detectAv);
+  } catch (error) {
+    console.info("@file-type/av 模块加载失败", error);
+  }
+
+  try {
+    detectors.push((await import("@file-type/cfbf")).detectCfbf);
+  } catch (error) {
+    console.info("@file-type/cfbf 模块加载失败", error);
+  }
+
+  try {
+    detectors.push((await import("@file-type/pdf")).detectPdf);
+  } catch (error) {
+    console.info("@file-type/pdf 模块加载失败", error);
+  }
+
+  try {
+    detectors.push((await import("@file-type/xml")).detectXml);
+  } catch (error) {
+    console.info("@file-type/xml 模块加载失败", error);
+  }
+
+  return detectors;
+}
+
+/**
+ * 获取内置可选检测器列表（单例缓存）。
+ *
+ * 结果缓存复用；并发调用共享同一个进行中的 `Promise`，不会重复加载。
+ * 加载失败的检测器在进程生命周期内不重试（可选依赖的安装状态运行期不变）。
+ *
+ * @returns 内置可选检测器数组；缺失或加载失败的包已被跳过
+ */
+export function getCustomDetectors(): Promise<Detector[]> {
+  if (!customDetectorsPromise) {
+    customDetectorsPromise = loadCustomDetectors();
+  }
+  return customDetectorsPromise;
+}
+
 /**
  * 构造入参类型不受支持时的 `TypeError`。
  *
@@ -45,7 +99,7 @@ const DEFAULT_FORMAT_EXPECTED_TYPES = [
  * @param expectedTypeNames - 期望的类型名列表
  * @returns 携带期望类型与实际类型描述的 `TypeError`
  */
-function createUnsupportedValueError(
+function createUnsupportedSourceError(
   received: unknown,
   expectedTypeNames = DEFAULT_EXPECTED_TYPES,
 ) {
@@ -63,14 +117,14 @@ function createUnsupportedValueError(
 /**
  * 将字节数格式化为带单位的可读字符串，如 `"1.5 KB"`。
  *
- * 输出为「数值 + 空格 + 单位」：字节不带小数，KB 及以上保留两位小数并去掉末尾零。
+ * 输出为 `数值 + 空格 + 单位`：字节不带小数，KB 及以上保留两位小数并去掉末尾零。
  * 单位按 1024 进制换算，舍入后仍需进位时提升单位（`1023.5` → `"1 KB"`，`1048575` → `"1 MB"`）。
- * 单位表止于 `TB`，更大值以 TB 累计。
+ * 单位表止于 `TB`，更大值以 `TB` 累计。
  *
- * @param value - 字节数，或 `Blob`、`Uint8Array`、`ArrayBuffer` 等可提供字节长度的载体
+ * @param source - 字节数，或 `Blob`、`Uint8Array`、`ArrayBuffer` 等可提供字节长度的载体
  * @returns 可读字符串；`null`、`undefined`、`NaN`、负数、`0` 及不足 1 字节时为 `"0 B"`
- * @throws {RangeError} `value` 为 `±Infinity`
- * @throws {TypeError} `value` 既不是数字也不是支持的载体
+ * @throws {RangeError} `source` 为 `±Infinity`
+ * @throws {TypeError} `source` 既不是数字也不是支持的载体
  *
  * @example
  * ```ts
@@ -81,22 +135,22 @@ function createUnsupportedValueError(
  * ```
  */
 export function formatByteSize(
-  value: number | Blob | Uint8Array | ArrayBuffer,
+  source: number | Blob | Uint8Array | ArrayBuffer,
 ): string {
-  if (isNil(value)) {
+  if (isNil(source)) {
     return "0 B";
   }
 
   let byteSize: number;
 
-  if (isNumber(value)) {
-    byteSize = value;
-  } else if (isBlob(value)) {
-    byteSize = value.size;
-  } else if (value instanceof Uint8Array || isArrayBuffer(value)) {
-    byteSize = value.byteLength;
+  if (isNumber(source)) {
+    byteSize = source;
+  } else if (isBlob(source)) {
+    byteSize = source.size;
+  } else if (source instanceof Uint8Array || isArrayBuffer(source)) {
+    byteSize = source.byteLength;
   } else {
-    throw createUnsupportedValueError(value, DEFAULT_FORMAT_EXPECTED_TYPES);
+    throw createUnsupportedSourceError(source, DEFAULT_FORMAT_EXPECTED_TYPES);
   }
 
   if (Number.isNaN(byteSize)) {
@@ -127,18 +181,19 @@ export function formatByteSize(
 }
 
 /**
- * 检测二进制载体的文件类型，返回 file-type 的原始结果。
+ * 检测二进制载体的文件类型，返回 `file-type` 的原始结果。
  *
  * 只依据内容签名判定，与扩展名、`Blob.type` 无关；纯文本无签名，返回 `undefined`。
  * 与 {@link getMimeType}、{@link getExtension} 不同，该函数不做默认值兜底。
  *
  * `Blob` 走 `fileTypeFromBlob`，`Uint8Array` 与 `ArrayBuffer` 走 `fileTypeFromBuffer`，
- * 同一内容经两条路径结果一致。
+ * 同一内容经两条路径结果一致。可选的 `@file-type/*` 检测器由 {@link getCustomDetectors}
+ * 单例注入；调用方显式传入 `options.customDetectors` 时优先使用，未传入才回退内置检测器。
  *
- * @param value - 待检测的二进制载体
- * @param options - 透传给 file-type 的选项
+ * @param source - 待检测的二进制载体
+ * @param options - 透传给 `file-type` 的选项
  * @returns 形如 `{ ext: "png", mime: "image/png" }` 的结果；无法识别时为 `undefined`
- * @throws {TypeError} `value` 不是 `Blob`、`Uint8Array` 或 `ArrayBuffer`
+ * @throws {TypeError} `source` 不是 `Blob`、`Uint8Array` 或 `ArrayBuffer`
  *
  * @example
  * ```ts
@@ -146,17 +201,26 @@ export function formatByteSize(
  * result?.mime; // "image/png"
  * ```
  */
-export function detectFileType(
-  value: Blob | Uint8Array | ArrayBuffer,
+export async function detectFileType(
+  source: Blob | Uint8Array | ArrayBuffer,
   options?: FileTypeOptions,
 ): Promise<FileTypeResult | undefined> {
-  if (isBlob(value)) {
-    return fileTypeFromBlob(value, options);
-  } else if (value instanceof Uint8Array || isArrayBuffer(value)) {
-    return fileTypeFromBuffer(value, options);
-  } else {
-    throw createUnsupportedValueError(value);
+  if (
+    !isBlob(source) &&
+    !(source instanceof Uint8Array) &&
+    !isArrayBuffer(source)
+  ) {
+    throw createUnsupportedSourceError(source);
   }
+
+  const mergedOptions: FileTypeOptions = {
+    ...options,
+    customDetectors: options?.customDetectors ?? (await getCustomDetectors()),
+  };
+
+  return await (isBlob(source)
+    ? fileTypeFromBlob(source, mergedOptions)
+    : fileTypeFromBuffer(source, mergedOptions));
 }
 
 /**
@@ -167,10 +231,10 @@ export function detectFileType(
  *
  * 返回值不含 `charset` 等参数。
  *
- * @param value - 待检测的二进制载体
- * @param options - 透传给 file-type 的选项，例如自定义检测器、`AbortSignal`
+ * @param source - 待检测的二进制载体
+ * @param options - 透传给 `file-type` 的选项，例如自定义检测器、`AbortSignal`
  * @returns MIME 类型；无法识别时为 `"application/octet-stream"`
- * @throws {TypeError} `value` 类型不受支持
+ * @throws {TypeError} `source` 类型不受支持
  *
  * @example
  * ```ts
@@ -179,105 +243,129 @@ export function detectFileType(
  * ```
  */
 export async function getMimeType(
-  value: Blob | Uint8Array | ArrayBuffer,
+  source: Blob | Uint8Array | ArrayBuffer,
   options?: FileTypeOptions,
 ): Promise<string> {
-  return (await detectFileType(value, options))?.mime ?? OCTET_STREAM_MIME_TYPE;
+  return (
+    (await detectFileType(source, options))?.mime ?? OCTET_STREAM_MIME_TYPE
+  );
 }
 
 /**
- * 检测文件对应的扩展名（不带前导点，小写）。
+ * 检测二进制载体对应的扩展名（不带前导点，小写）。
  *
- * 入参为字符串时，按文件名（或 URL）解析后缀；入参为二进制载体时，
- * 依据文件魔数（magic number）识别类型。
+ * 依据文件魔数（`magic number`）识别类型；无签名特征（如纯文本）或类型无法
+ * 识别时返回 `undefined`。文件名 / URL 后缀解析见 {@link getExtensionSync}。
  *
- * 字符串无后缀、隐藏文件（如 `.gitignore`），或二进制载体无魔数签名特征
- * （如纯文本）、类型无法识别时，返回 `undefined`。
- *
- * @param value - 文件名/URL，或 Blob / Uint8Array / ArrayBuffer 二进制载体
- * @param options - 透传给 file-type 的选项
- * @returns 扩展名（如 `"png"`）；无法识别时为 `undefined`
- * @throws {TypeError} 二进制载体类型不受支持
+ * @param source - `Blob` / `Uint8Array` / `ArrayBuffer` 二进制载体
+ * @param options - 透传给 `file-type` 的选项
+ * @returns 小写扩展名（如 `"png"`）；无法识别时为 `undefined`
+ * @throws {TypeError} `source` 类型不受支持
  *
  * @example
  * ```ts
  * await getExtension(new Blob([pngBytes])); // "png"
  * await getExtension(new Blob(["hello"]));  // undefined
- * await getExtension("report.pdf");         // "pdf"
  * ```
  */
 export async function getExtension(
-  value: Blob | Uint8Array | ArrayBuffer | string,
+  source: Blob | Uint8Array | ArrayBuffer,
   options?: FileTypeOptions,
 ): Promise<string | undefined> {
-  if (isString(value)) {
-    const trimValue = value.trim();
-    if (trimValue.length === 0) {
-      return undefined;
-    }
-
-    const path = trimValue.split(/[?#]/, 1)[0];
-    const name = path.split(/[/\\]/).pop() ?? "";
-
-    const dotIndex = name.lastIndexOf(".");
-    if (dotIndex <= 0 || dotIndex === name.length - 1) {
-      return undefined;
-    }
-
-    return name.slice(dotIndex + 1).toLowerCase();
-  }
-
-  return (await detectFileType(value, options))?.ext ?? undefined;
+  return (await detectFileType(source, options))?.ext ?? undefined;
 }
 
 /**
- * 读取 MIME 类型中的 `charset` 参数。
+ * 读取二进制载体 MIME 类型中的 `charset` 参数。
  *
- * `value` 为字符串时直接匹配 `charset=...`；为二进制载体时先经 {@link getMimeType} 取得 MIME。
+ * 先经 {@link getMimeType} 取得 MIME，再匹配 `charset=...`。返回的是 MIME 声明的
+ * 字符集，不是编码探测结果，可能与实际字节不一致；`file-type` 输出的 MIME 通常不含
+ * 参数，因此一般返回 `defaultCharset`。字符串 MIME 解析见 {@link getMimeTypeCharsetSync}。
  *
- * 返回的是 MIME 声明的字符集，不是编码探测结果，可能与实际字节不一致。
- *
- * file-type 输出的 MIME 不含任何参数，因此载体分支通常匹配不到而返回 `defaultCharset`，
- * 该路径只在字符串输入下有意义。`value` 为字符串时 `options` 不生效。
- *
- * @param value - MIME 串，或用于检测的二进制载体
+ * @param source - 用于检测的二进制载体
  * @param defaultCharset - 未匹配到 `charset` 时的返回值，默认 `"utf-8"`
- * @param options - 透传给 file-type 的选项，仅在 `value` 为载体时生效
+ * @param options - 透传给 `file-type` 的选项
  * @returns 字符集名称，如 `"utf-8"`、`"gbk"`；未匹配时为 `defaultCharset`
- * @throws {TypeError} `value` 既不是字符串也不是支持的载体
+ * @throws {TypeError} `source` 类型不受支持
  *
  * @example
  * ```ts
- * await getMimeTypeCharset("text/html; charset=gbk"); // "gbk"
- * await getMimeTypeCharset("text/html");              // "utf-8"
+ * await getMimeTypeCharset(new Blob([pngBytes])); // "utf-8"（通常无 charset）
  * ```
  */
 export async function getMimeTypeCharset(
-  value: string | Blob | Uint8Array | ArrayBuffer,
+  source: Blob | Uint8Array | ArrayBuffer,
   defaultCharset = "utf-8",
   options?: FileTypeOptions,
 ): Promise<string> {
-  const mimeType = isString(value) ? value : await getMimeType(value, options);
+  const mimeType = await getMimeType(source, options);
   const match = mimeType.match(MIME_TYPE_CHARSET_REGEX);
   return match ? match[1] : defaultCharset;
 }
 
 /**
- * 判断 MIME 类型是否与期望类型相符。@
+ * 同步从文件名（或 URL）解析扩展名（不带前导点，小写）。
+ *
+ * 先去除 query 参数与 hash 片段，再取路径末段；无后缀、隐藏文件（如 `.gitignore`）、
+ * 点在末尾或纯点文件名，以及纯空白入参均返回 `undefined`。
+ *
+ * @param source - 文件名或 URL 字符串
+ * @returns 小写扩展名（如 `"png"`）；无法解析时为 `undefined`
+ */
+export function getExtensionSync(source: string): string | undefined {
+  if (!isNotBlankString(source)) {
+    return undefined;
+  }
+
+  const path = source.trim().split(/[?#]/, 1)[0];
+  const name = path.split(/[/\\]/).pop() ?? "";
+
+  const dotIndex = name.lastIndexOf(".");
+  if (dotIndex <= 0 || dotIndex === name.length - 1) {
+    return undefined;
+  }
+
+  return name.slice(dotIndex + 1).toLowerCase();
+}
+
+/**
+ * 同步读取 MIME 类型中的 `charset` 参数。
+ *
+ * 返回的是 MIME 声明的字符集，不是编码探测结果，可能与实际字节不一致；
+ * `mimeType` 为空白或未匹配到 `charset` 时返回 `defaultCharset`。
+ *
+ * @param mimeType - 待解析的 MIME 串
+ * @param defaultCharset - 未匹配到 `charset` 时的返回值，默认 `"utf-8"`
+ * @returns 字符集名称，如 `"utf-8"`、`"gbk"`；未匹配时为 `defaultCharset`
+ */
+export function getMimeTypeCharsetSync(
+  mimeType: string,
+  defaultCharset = "utf-8",
+): string {
+  if (!isNotBlankString(mimeType)) {
+    return defaultCharset;
+  }
+
+  const match = mimeType.match(MIME_TYPE_CHARSET_REGEX);
+  return match ? match[1] : defaultCharset;
+}
+
+/**
+ * 判断 MIME 类型是否与期望类型相符。
  *
  * 比较前双方都截断 `;` 之后的参数、去除首尾空白并转小写，因此 `"Text/HTML; charset=UTF-8"`
  * 与 `"text/html"` 相等。
  *
- * `expectedMimeType` 支持 `"image/*"` 形式的子类型通配与 `"* /*"`。
- * 空白字符串一律判为不相符；`expectedMimeType` 非字符串或空白时直接返回 `false`，不读取 `value`。
+ * `expectedMimeType` 支持 `"image/*"` 形式的子类型通配，也支持主类型、子类型均通配的全类型通配。
+ * `expectedMimeType` 为空白时直接返回 `false`，不读取 `source`。
  *
  * 载体无法识别时 `getMimeType` 返回 `"application/octet-stream"`，该值会参与比较。
  *
- * @param value - MIME 串，或用于检测的二进制载体
+ * @param source - MIME 串，或用于检测的二进制载体
  * @param expectedMimeType - 期望类型，可含 `*` 通配
- * @param options - 透传给 file-type 的选项，仅在 `value` 为载体时生效
+ * @param options - 透传给 `file-type` 的选项，仅在 `source` 为载体时生效
  * @returns 相符时为 `true`
- * @throws {TypeError} `expectedMimeType` 有效但 `value` 类型不受支持
+ * @throws {TypeError} `expectedMimeType` 有效但 `source` 类型不受支持
  *
  * @example
  * ```ts
@@ -287,18 +375,21 @@ export async function getMimeTypeCharset(
  * await isMimeType("text/plain", "image/*");                 // false
  * await isMimeType("text/html", "  ");                       // false
  * ```
-*/
+ */
 export async function isMimeType(
-  value: string | Blob | Uint8Array | ArrayBuffer,
+  source: string | Blob | Uint8Array | ArrayBuffer,
   expectedMimeType: string,
   options?: FileTypeOptions,
 ): Promise<boolean> {
+  if (isString(source)) {
+    return isMimeTypeSync(source, expectedMimeType);
+  }
+
   if (!isNotBlankString(expectedMimeType)) {
     return false;
   }
 
-  const mimeType = isString(value) ? value : await getMimeType(value, options);
-
+  const mimeType = await getMimeType(source, options);
   const baseMimeType = mimeType.split(";")[0].trim().toLowerCase();
   if (baseMimeType === "") {
     return false;
@@ -321,60 +412,103 @@ export async function isMimeType(
 }
 
 /**
- * 判断值是否为图片，等价于 `isMimeType(value, "image/*")`。
+ * 判断 MIME 类型是否与给定列表中的任一类型相符。
  *
- * 命中 `image/` 下任意子类型，包括 `image/svg+xml`。
+ * 逐条复用 {@link isMimeType} 的匹配规则：比较前双方截断 `;` 之后的参数、去除首尾空白并转小写，
+ * 支持 `"image/*"` 子类型通配，以及主类型、子类型均通配的全类型通配。列表为空、`source` 无法
+ * 识别出有效类型时返回 `false`。
  *
- * @param value - MIME 串，或用于检测的二进制载体
- * @returns 主类型为 `image` 时为 `true`
- * @throws {TypeError} `value` 类型不受支持
+ * @param source - MIME 串，或用于检测的二进制载体
+ * @param expectedMimeTypes - 期望类型列表，可含 `*` 通配
+ * @param options - 透传给 `file-type` 的选项，仅在 `source` 为载体时生效
+ * @returns 命中列表中任一项时为 `true`
+ * @throws {TypeError} `source` 类型不受支持
  *
  * @example
  * ```ts
- * await isImage("image/webp"); // true
- * await isImage("video/mp4");  // false
+ * await isAnyMimeType("image/png", ["image/*", "video/mp4"]); // true
+ * await isAnyMimeType("text/plain", ["image/*", "audio/*"]);  // false
  * ```
  */
-export function isImage(
-  value: string | Blob | Uint8Array | ArrayBuffer,
+export async function isAnyMimeType(
+  source: string | Blob | Uint8Array | ArrayBuffer,
+  expectedMimeTypes: string[],
+  options?: FileTypeOptions,
 ): Promise<boolean> {
-  return isMimeType(value, "image/*");
+  if (isString(source)) {
+    return isAnyMimeTypeSync(source, expectedMimeTypes);
+  }
+
+  if (!isNotEmptyArray(expectedMimeTypes)) {
+    return false;
+  }
+
+  const mimeType = await getMimeType(source, options);
+
+  for (const expectedMimeType of expectedMimeTypes) {
+    if (await isMimeType(mimeType, expectedMimeType)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
- * 判断值是否为视频，等价于 `isMimeType(value, "video/*")`。
+ * 同步判断 MIME 串是否与期望类型相符。
  *
- * @param value - MIME 串，或用于检测的二进制载体
- * @returns 主类型为 `video` 时为 `true`
- * @throws {TypeError} `value` 类型不受支持
+ * 与 {@link isMimeType} 相同的归一化规则：比较前双方截断 `;` 之后的参数、去除首尾空白并转小写，
+ * 支持 `"image/*"` 子类型通配与全类型通配。仅接受字符串 MIME，不做内容嗅探。
  *
- * @example
- * ```ts
- * await isVideo("video/mp4");  // true
- * await isVideo("audio/mp3");  // false
- * ```
+ * @param mimeType - 待比较的 MIME 串
+ * @param expectedMimeType - 期望类型，可含 `*` 通配
+ * @returns 相符时为 `true`；空白 MIME 或空白期望值为 `false`
  */
-export function isVideo(
-  value: string | Blob | Uint8Array | ArrayBuffer,
-): Promise<boolean> {
-  return isMimeType(value, "video/*");
+export function isMimeTypeSync(
+  mimeType: string,
+  expectedMimeType: string,
+): boolean {
+  if (!isNotBlankString(expectedMimeType) || !isNotBlankString(mimeType)) {
+    return false;
+  }
+
+  const baseMimeType = mimeType.split(";")[0].trim().toLowerCase();
+  const baseExpectedMimeType = expectedMimeType.split(";")[0].trim().toLowerCase();
+
+  if (baseMimeType === "" || baseExpectedMimeType === "") {
+    return false;
+  }
+
+  if (baseExpectedMimeType === "*/*") {
+    return true;
+  }
+
+  const [mediaType, subtype] = baseExpectedMimeType.split("/");
+  if (subtype === "*") {
+    return baseMimeType.startsWith(`${mediaType}/`);
+  }
+
+  return baseMimeType === baseExpectedMimeType;
 }
 
 /**
- * 判断值是否为音频，等价于 `isMimeType(value, "audio/*")`。
+ * 同步判断 MIME 串是否与给定列表中的任一类型相符。
  *
- * @param value - MIME 串，或用于检测的二进制载体
- * @returns 主类型为 `audio` 时为 `true`
- * @throws {TypeError} `value` 类型不受支持
+ * 仅接受字符串 MIME，不做内容嗅探；匹配规则与 {@link isMimeTypeSync} 一致。
  *
- * @example
- * ```ts
- * await isAudio("audio/mpeg"); // true
- * await isAudio("video/mp4");  // false
- * ```
+ * @param mimeType - 待比较的 MIME 串
+ * @param expectedMimeTypes - 期望类型列表，可含 `*` 通配
+ * @returns 命中列表中任一项时为 `true`；列表为空或 `mimeType` 为空白时为 `false`
  */
-export function isAudio(
-  value: string | Blob | Uint8Array | ArrayBuffer,
-): Promise<boolean> {
-  return isMimeType(value, "audio/*");
+export function isAnyMimeTypeSync(
+  mimeType: string,
+  expectedMimeTypes: string[],
+): boolean {
+  if (!isNotEmptyArray(expectedMimeTypes) || !isNotBlankString(mimeType)) {
+    return false;
+  }
+
+  return expectedMimeTypes.some((expectedMimeType) =>
+    isMimeTypeSync(mimeType, expectedMimeType),
+  );
 }
+

@@ -3,12 +3,14 @@ import { describe, expect, it } from "vitest";
 import {
   formatByteSize,
   getExtension,
+  getExtensionSync,
   getMimeType,
   getMimeTypeCharset,
-  isAudio,
-  isImage,
+  getMimeTypeCharsetSync,
+  isAnyMimeType,
+  isAnyMimeTypeSync,
   isMimeType,
-  isVideo,
+  isMimeTypeSync,
   detectFileType,
 } from "@/file";
 
@@ -95,13 +97,13 @@ describe("detectFileType", () => {
     ).resolves.toBeUndefined();
   });
 
-  it("不支持的类型同步抛 TypeError", () => {
-    expect(() => detectFileType("hello" as unknown as Uint8Array)).toThrow(
-      TypeError,
-    );
-    expect(() => detectFileType(null as unknown as Uint8Array)).toThrow(
-      TypeError,
-    );
+  it("不支持的类型 reject TypeError", async () => {
+    await expect(
+      detectFileType("hello" as unknown as Uint8Array),
+    ).rejects.toThrow(TypeError);
+    await expect(
+      detectFileType(null as unknown as Uint8Array),
+    ).rejects.toThrow(TypeError);
   });
 });
 
@@ -127,81 +129,57 @@ describe("getMimeType / getExtension", () => {
   });
 });
 
-describe("getExtension 文件名 / URL 解析（字符串入参）", () => {
-  it("普通文件名返回小写后缀", async () => {
-    await expect(getExtension("report.pdf")).resolves.toBe("pdf");
-    await expect(getExtension("IMAGE.PNG")).resolves.toBe("png");
+describe("getExtensionSync", () => {
+  it("普通文件名返回小写后缀", () => {
+    expect(getExtensionSync("report.pdf")).toBe("pdf");
+    expect(getExtensionSync("IMAGE.PNG")).toBe("png");
   });
 
-  it("从多级路径中取最后一段（兼容 / 与 \\）", async () => {
-    await expect(getExtension("/a/b/c/document.docx")).resolves.toBe("docx");
-    await expect(getExtension("C:\\dir\\file.xlsx")).resolves.toBe("xlsx");
+  it("多级路径、query / hash 与多点后缀解析", () => {
+    expect(getExtensionSync("/a/b/c/document.docx")).toBe("docx");
+    expect(getExtensionSync("C:\\dir\\file.xlsx")).toBe("xlsx");
+    expect(getExtensionSync("report.pdf?x=1#page=2")).toBe("pdf");
+    expect(getExtensionSync("archive.tar.gz")).toBe("gz");
   });
 
-  it("去掉 query 参数与 hash 片段后再解析", async () => {
-    await expect(getExtension("report.pdf?x=1")).resolves.toBe("pdf");
-    await expect(getExtension("report.pdf#page=2")).resolves.toBe("pdf");
-    await expect(getExtension("report.pdf?x=1#page=2")).resolves.toBe("pdf");
-  });
-
-  it("多点后缀取最后一段", async () => {
-    await expect(getExtension("archive.tar.gz")).resolves.toBe("gz");
-  });
-
-  it("无后缀时返回 undefined", async () => {
-    await expect(getExtension("README")).resolves.toBeUndefined();
-  });
-
-  it("隐藏文件（点在首位）返回 undefined", async () => {
-    await expect(getExtension(".gitignore")).resolves.toBeUndefined();
-  });
-
-  it("点在末尾时返回 undefined", async () => {
-    await expect(getExtension("foo.")).resolves.toBeUndefined();
-  });
-
-  it("纯点文件名返回 undefined", async () => {
-    await expect(getExtension(".")).resolves.toBeUndefined();
-    await expect(getExtension("..")).resolves.toBeUndefined();
-  });
-
-  it("空串与纯空白返回 undefined", async () => {
-    await expect(getExtension("")).resolves.toBeUndefined();
-    await expect(getExtension("   ")).resolves.toBeUndefined();
-  });
-
-  it("带中文与编码空格的文件名仍能解析后缀", async () => {
-    await expect(getExtension("季度 报告.pdf")).resolves.toBe("pdf");
-    await expect(
-      getExtension("https://example.com/季度%20报告.docx"),
-    ).resolves.toBe("docx");
+  it("无后缀、隐藏文件、点在末尾与纯空白返回 undefined", () => {
+    expect(getExtensionSync("README")).toBeUndefined();
+    expect(getExtensionSync(".gitignore")).toBeUndefined();
+    expect(getExtensionSync("foo.")).toBeUndefined();
+    expect(getExtensionSync(".")).toBeUndefined();
+    expect(getExtensionSync("..")).toBeUndefined();
+    expect(getExtensionSync("")).toBeUndefined();
+    expect(getExtensionSync("   ")).toBeUndefined();
   });
 });
 
 
 describe("getMimeTypeCharset", () => {
-  it("从 MIME 串中提取 charset", async () => {
-    await expect(getMimeTypeCharset("text/html; charset=gbk")).resolves.toBe(
-      "gbk",
-    );
-    await expect(
-      getMimeTypeCharset('text/html; charset="UTF-8"'),
-    ).resolves.toBe("UTF-8");
-    await expect(
-      getMimeTypeCharset("application/json;charset=utf-8"),
-    ).resolves.toBe("utf-8");
-  });
-
-  it("未声明 charset 时返回默认值", async () => {
-    await expect(getMimeTypeCharset("text/html")).resolves.toBe("utf-8");
-    await expect(getMimeTypeCharset("text/html", "gbk")).resolves.toBe("gbk");
-    await expect(getMimeTypeCharset("image/png", "binary")).resolves.toBe(
-      "binary",
-    );
-  });
-
   it("载体输入拿不到 charset，返回默认值", async () => {
     await expect(getMimeTypeCharset(PNG_BYTES)).resolves.toBe("utf-8");
+  });
+});
+
+describe("getMimeTypeCharsetSync", () => {
+  it("从 MIME 串中提取 charset", () => {
+    expect(getMimeTypeCharsetSync("text/html; charset=gbk")).toBe("gbk");
+    expect(getMimeTypeCharsetSync('text/html; charset="UTF-8"')).toBe(
+      "UTF-8",
+    );
+    expect(getMimeTypeCharsetSync("application/json;charset=utf-8")).toBe(
+      "utf-8",
+    );
+  });
+
+  it("未声明 charset 时返回默认值", () => {
+    expect(getMimeTypeCharsetSync("text/html")).toBe("utf-8");
+    expect(getMimeTypeCharsetSync("text/html", "gbk")).toBe("gbk");
+    expect(getMimeTypeCharsetSync("image/png", "binary")).toBe("binary");
+  });
+
+  it("空白 MIME 返回默认值", () => {
+    expect(getMimeTypeCharsetSync("  ", "gbk")).toBe("gbk");
+    expect(getMimeTypeCharsetSync("")).toBe("utf-8");
   });
 });
 
@@ -249,13 +227,95 @@ describe("isMimeType", () => {
   });
 });
 
-describe("isImage / isVideo / isAudio", () => {
-  it("按主类型判定", async () => {
-    await expect(isImage("image/webp")).resolves.toBe(true);
-    await expect(isImage("video/mp4")).resolves.toBe(false);
-    await expect(isVideo("video/mp4")).resolves.toBe(true);
-    await expect(isVideo("audio/mpeg")).resolves.toBe(false);
-    await expect(isAudio("audio/mpeg")).resolves.toBe(true);
-    await expect(isAudio("image/png")).resolves.toBe(false);
+describe("isAnyMimeType", () => {
+  it("命中列表中任一项时为 true（精确与通配混合）", async () => {
+    await expect(
+      isAnyMimeType("image/png", ["video/mp4", "image/*"]),
+    ).resolves.toBe(true);
+    await expect(
+      isAnyMimeType("video/mp4", ["video/mp4", "audio/*"]),
+    ).resolves.toBe(true);
+  });
+
+  it("列表全部不匹配时为 false", async () => {
+    await expect(
+      isAnyMimeType("text/plain", ["image/*", "audio/*"]),
+    ).resolves.toBe(false);
+  });
+
+  it("空数组返回 false", async () => {
+    await expect(isAnyMimeType("image/png", [])).resolves.toBe(false);
+  });
+
+  it("列表中的空白项被忽略", async () => {
+    await expect(
+      isAnyMimeType("image/png", ["  ", "image/*"]),
+    ).resolves.toBe(true);
+    await expect(isAnyMimeType("text/html", ["", "  "])).resolves.toBe(false);
+  });
+
+  it("载体输入先嗅探再匹配", async () => {
+    await expect(
+      isAnyMimeType(PNG_BYTES, ["image/*", "video/*"]),
+    ).resolves.toBe(true);
+    await expect(
+      isAnyMimeType(PNG_BYTES, ["audio/*", "video/*"]),
+    ).resolves.toBe(false);
+  });
+
+  it("期望值列表有效但载体类型不支持时 reject TypeError", async () => {
+    await expect(
+      isAnyMimeType(123 as unknown as string, ["image/*"]),
+    ).rejects.toThrow(TypeError);
+  });
+});
+
+describe("isMimeTypeSync", () => {
+  it("归一化后比较：截断参数、去空白、转小写", () => {
+    expect(isMimeTypeSync("text/html; charset=utf-8", "text/html")).toBe(true);
+    expect(isMimeTypeSync("Text/HTML", "text/html")).toBe(true);
+    expect(isMimeTypeSync("  application/json  ", "APPLICATION/JSON")).toBe(
+      true,
+    );
+  });
+
+  it("支持子类型通配与全通配", () => {
+    expect(isMimeTypeSync("image/png", "image/*")).toBe(true);
+    expect(isMimeTypeSync("image/svg+xml", "image/*")).toBe(true);
+    expect(isMimeTypeSync("text/plain", "image/*")).toBe(false);
+    expect(isMimeTypeSync("text/html", "*/*")).toBe(true);
+  });
+
+  it("空白 MIME 或空白期望值返回 false", () => {
+    expect(isMimeTypeSync("", "text/html")).toBe(false);
+    expect(isMimeTypeSync("text/html", "  ")).toBe(false);
+    expect(isMimeTypeSync("text/html", "")).toBe(false);
+  });
+});
+
+describe("isAnyMimeTypeSync", () => {
+  it("命中列表中任一项时为 true", () => {
+    expect(isAnyMimeTypeSync("image/png", ["video/mp4", "image/*"])).toBe(
+      true,
+    );
+    expect(isAnyMimeTypeSync("video/mp4", ["video/mp4", "audio/*"])).toBe(
+      true,
+    );
+  });
+
+  it("列表全部不匹配时为 false", () => {
+    expect(isAnyMimeTypeSync("text/plain", ["image/*", "audio/*"])).toBe(
+      false,
+    );
+  });
+
+  it("空数组与空白 MIME 返回 false", () => {
+    expect(isAnyMimeTypeSync("image/png", [])).toBe(false);
+    expect(isAnyMimeTypeSync("  ", ["image/*"])).toBe(false);
+  });
+
+  it("列表中的空白项被忽略", () => {
+    expect(isAnyMimeTypeSync("image/png", ["  ", "image/*"])).toBe(true);
+    expect(isAnyMimeTypeSync("text/html", ["", "  "])).toBe(false);
   });
 });

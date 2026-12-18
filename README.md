@@ -31,6 +31,15 @@ pnpm add @pangju666/utils
 yarn add @pangju666/utils
 ```
 
+> 以下检测器包为可选 peer 依赖，仅当需要识别对应格式时才需安装；未安装时自动跳过，不影响基础识别能力：
+>
+> - `@file-type/av`：音频 / 视频（AVI、M4A、MP4、WebM 等）
+> - `@file-type/cfbf`：复合二进制文档（DOC、XLS、PPT、MSCF 等）
+> - `@file-type/pdf`：PDF
+> - `@file-type/xml`：XML / SVG 等基于 XML 的格式
+>
+> 检测器由 `getCustomDetectors()` 单例加载，可与自定义检测器合并后通过 `detectFileType(data, { customDetectors })` 传入。
+
 ## 快速上手
 
 ### 全量导入
@@ -116,6 +125,22 @@ import { sha256Hex, md5Hex } from "@pangju666/utils/digest";
 
 md5Hex("abc");    // "900150983cd24fb0d6963f7d28e17f72"
 sha256Hex("abc"); // 64 位小写十六进制摘要
+```
+
+### 文件类型识别
+
+```ts
+import { detectFileType, getMimeType, isMimeType, getCustomDetectors } from "@pangju666/utils/file";
+
+const result = await detectFileType(new Blob([pngBytes]));
+result?.mime; // "image/png"
+
+await getMimeType(blob); // "image/png"
+await isMimeType(blob, "image/*"); // true
+
+// 内置可选检测器（av / cfbf / pdf / xml），单例缓存，重复调用共享同一次加载
+const detectors = await getCustomDetectors();
+// 也可与自定义检测器合并后通过 options.customDetectors 传入
 ```
 
 ### 正则校验与匹配
@@ -224,12 +249,18 @@ const ok = await copyToClipboard("待复制文本");
 | 函数 | 说明 |
 | --- | --- |
 | `formatByteSize(value)` | 将字节数 / `Blob` / `Uint8Array` / `ArrayBuffer` 格式化为可读大小文本 |
-| `detectFileType(data)` | 依据文件头（magic number）识别文件类型 |
-| `getMimeType(data)` | 获取 MIME 类型 |
-| `getExtension(data)` | 获取文件扩展名 |
-| `getMimeTypeCharset(data)` | 获取 MIME 类型对应的字符集 |
-| `isMimeType(data, mime)` | 判断是否为指定 MIME 类型 |
-| `isImage(data)` / `isVideo(data)` / `isAudio(data)` | 判断是否为图片 / 视频 / 音频 |
+| `detectFileType(data, options?)` | 依据文件头（magic number）识别文件类型；`options.customDetectors` 显式传入时优先使用，未传才回退内置检测器 |
+| `getCustomDetectors()` | 获取单例缓存的内置可选检测器（`@file-type/av` / `cfbf` / `pdf` / `xml`），缺失的包自动跳过，并发调用共享同一次加载结果 |
+| `getMimeType(data, options?)` | 获取 MIME 类型 |
+| `OCTET_STREAM_MIME_TYPE` | 无法识别文件类型时的默认 MIME 常量，即 `application/octet-stream`，`getMimeType` 兜底使用 |
+| `getExtension(data, options?)` | 嗅探二进制载体的文件扩展名；文件名 / URL 后缀解析见 `getExtensionSync` |
+| `getExtensionSync(source)` | 同步从文件名 / URL 解析小写扩展名；无后缀、隐藏文件或纯空白返回 `undefined` |
+| `getMimeTypeCharset(data, options?)` | 读取二进制载体 MIME 对应的字符集；字符串 MIME 解析见 `getMimeTypeCharsetSync` |
+| `getMimeTypeCharsetSync(mimeType, defaultCharset?)` | 同步读取 MIME 声明的字符集；未匹配返回 `defaultCharset`（默认 `"utf-8"`） |
+| `isMimeType(data, mime, options?)` | 判断是否为指定 MIME 类型，支持 `"image/*"` 子类型通配 |
+| `isAnyMimeType(data, mimeTypes, options?)` | 判断 MIME 类型是否与列表中任一类型相符 |
+| `isMimeTypeSync(mimeType, mime)` | 同步版本，仅接受字符串 MIME，不做内容嗅探 |
+| `isAnyMimeTypeSync(mimeType, mimeTypes)` | 同步版本，判断是否与列表中任一类型相符 |
 
 ### `geo` 地理坐标
 
