@@ -1,20 +1,25 @@
 import { defineConfig } from "vite";
 import { fileURLToPath } from "node:url";
-import { globSync, readFileSync } from "node:fs";
+import { globSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import dts from "unplugin-dts/vite";
+import { createRequire } from "node:module";
 
 const r = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
-const pkg = JSON.parse(readFileSync(r("./package.json"), "utf8")) as {
+const packageConfig = createRequire(import.meta.url)("./package.json") as {
   dependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
 };
 
-const external = [
-  /^node:/,
-  ...Object.keys(pkg.dependencies ?? {}).map(
-    (name) => new RegExp(`^${name}(/|$)`),
-  ),
+const external = (id: string) => {
+  if (/^node:/.test(id)) return true;
+  return externalPackages.some((p) => id === p || id.startsWith(`${p}/`));
+};
+
+const externalPackages = [
+  ...Object.keys(packageConfig.dependencies ?? {}),
+  ...Object.keys(packageConfig.peerDependencies ?? {}),
 ];
 
 const SRC_DIR = r("src");
@@ -51,12 +56,13 @@ export default defineConfig({
       fileName: (format, entryName) =>
         format === "es" ? `${entryName}.js` : `${entryName}.cjs`,
     },
-    rollupOptions: {
+    rolldownOptions: {
       external,
       output: {
         preserveModules: true,
         preserveModulesRoot: "src",
         exports: "named",
+        dynamicImportInCjs: false,
       },
     },
   },
