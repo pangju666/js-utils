@@ -10,7 +10,7 @@
 
 - **TypeScript 编写**：完整的类型声明与参数收窄，可直接在 TS 项目中使用。
 - **安全降级**：以纯函数为主，不修改入参；非法或空入参通常返回 `null` / 空值，不抛业务异常。
-- **多产物**：同时输出 ESM、CJS 与 UMD 三种格式，支持根路径全量导入与子路径按需导入。
+- **多产物**：同时输出 ESM 与 CJS 两种格式，支持根路径全量导入与子路径按需导入。
 - **场景覆盖**：基础类型判断与转换、日期、金额、身份证、树结构、摘要、编解码、文件识别、坐标换算、RSA 加解密 / 签名验签、DOM 操作与常用正则。
 
 ## 环境要求
@@ -56,17 +56,6 @@ parseDate("2024-01-05 10:30");
 ```ts
 import { formatMoney, toChineseMoney } from "@pangju666/utils/money";
 import { parseDate, formatAsDate } from "@pangju666/utils/date";
-```
-
-### 浏览器 UMD
-
-通过 CDN 引入后，全局变量为 `PangjuUtils`：
-
-```html
-<script src="https://unpkg.com/@pangju666/utils/dist/index.umd.js"></script>
-<script>
-  PangjuUtils.formatMoney(1234567.89);
-</script>
 ```
 
 ## 使用示例
@@ -156,9 +145,23 @@ findAllMatches(/\d+/, "订单 A12，金额 345");    // ["12", "345"]
 ### 浏览器 DOM 操作
 
 ```ts
-import { downloadFile, copyToClipboard } from "@pangju666/utils/dom";
+import {
+  downloadFile,
+  downloadBlob,
+  readResponseBytes,
+  copyToClipboard,
+} from "@pangju666/utils/dom";
 
 downloadFile("/api/export/report.xlsx", "报表.xlsx");
+
+// Blob 下载：自动创建并在延时后回收对象 URL
+await downloadBlob(new Blob([csv], { type: "text/csv" }), "导出.csv");
+
+// 读取响应字节并报告进度
+const response = await fetch("/api/export/report.xlsx");
+const bytes = await readResponseBytes(response, (received, total) => {
+  console.log(Number.isNaN(total) ? `${received} B` : `${received}/${total}`);
+});
 
 const ok = await copyToClipboard("待复制文本");
 ```
@@ -183,9 +186,10 @@ const ok = await copyToClipboard("待复制文本");
 
 | 函数 | 说明 |
 | --- | --- |
-| `isNotEmptyArray(array?)` | 判断是否为非空数组，并将类型收窄为 `[T, ...T[]]` |
-| `isNotEmptyString(value?)` | 判断是否为非空字符串（不做 `trim`） |
-| `isNotBlankString(value?)` | 判断是否为非空白字符串（`trim` 后长度大于 0） |
+| `isNotEmptyArray(array)` | 判断是否为非空数组，并将类型收窄为 `[unknown, ...unknown[]]` |
+| `isNotEmptyString(value)` | 判断是否为非空字符串（不做 `trim`） |
+| `isNotBlankString(value)` | 判断是否为非空白字符串（`trim` 后长度大于 0） |
+| `isFiniteNumber(value)` | 判断是否为有限数字，排除 `NaN`、`±Infinity` 与非数字，并将类型收窄为 `number` |
 
 ### `string` 字符串
 
@@ -300,13 +304,15 @@ const ok = await copyToClipboard("待复制文本");
 | 函数 | 说明 |
 | --- | --- |
 | `downloadFile(url, filename?, mimeType?)` | 触发浏览器下载，非浏览器环境调用抛错 |
+| `downloadBlob(blob, filename?, mimeType?, delayMs?)` | 将 `Blob` 下载为本地文件；文件名回退 `File.name`，MIME 回退 `blob.type`，默认等待 `1000` 毫秒后回收对象 URL，回收失败仅告警 |
+| `readResponseBytes(response, onProgress?, totalSize?)` | 读取响应体为 `Uint8Array` 并逐块报告进度；总大小优先取显式 `totalSize`，其次 `Content-Length`，缺失为 `NaN`；`response` 或 body 为空返回 `null` |
 | `copyToClipboard(text)` | 复制文本到剪贴板，优先 `navigator.clipboard`，旧环境降级 `execCommand`，返回是否成功 |
 
 ## 工程脚本
 
 ```bash
 pnpm install        # 安装依赖
-pnpm build          # 构建 ESM / CJS 产物，并额外打包 UMD
+pnpm build          # 构建 ESM / CJS 产物
 pnpm test           # 运行 Vitest 单元测试
 pnpm test:coverage  # 生成测试覆盖率报告
 pnpm eslint         # ESLint 检查并自动修复
@@ -319,7 +325,6 @@ pnpm prettier       # Prettier 格式化
 ├── src/                # 源码（按模块拆分，每个文件对应一个子路径入口）
 ├── test/               # Vitest 单元测试
 ├── vite.config.ts      # ESM / CJS 库构建配置
-├── vite.config.umd.ts  # UMD 构建配置
 └── tsconfig.*.json     # 源码 / 构建 / 测试的 TypeScript 配置
 ```
 
