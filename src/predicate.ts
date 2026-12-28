@@ -1,24 +1,23 @@
 import { isNumber, isString } from "es-toolkit/predicate";
 
 /**
- * 判断值是否为非空数组，并将类型收窄为 `[unknown, ...unknown[]]`。
+ * 判断值是否为非空数组，并将类型收窄为 `[T, ...T[]]`，保留元素类型。
  *
- * 只检查 `Array.isArray()` 与 `length > 0`，不检查元素内容。
- * 入参为 `unknown` 时元素类型收窄为 `unknown`，需自行判定元素类型；
- * 入参已有具体数组类型时，收窄结果与其相交，保留原元素类型。
+ * 只检查 `Array.isArray()` 与 `length > 0`，不检查元素内容；
+ * 运行时传入非数组（含 `null`、`undefined`）返回 `false`。
  *
- * @param array - 待判断的值，接受任意类型
+ * @param array - 待判断的值，可选，接受 `null` 与 `undefined`
  * @returns 非空数组时为 `true`
  *
  * @example
  * ```ts
  * const formats: string[] | undefined = options.formats;
  * if (isNotEmptyArray(formats)) {
- *   formats.length; // number，>= 1
+ *   const [first] = formats; // first: string，必存在
  * }
  * ```
  */
-export function isNotEmptyArray(array: unknown): array is [unknown, ...unknown[]] {
+export function isNotEmptyArray<T>(array?: T[]): array is [T, ...T[]] {
   return Array.isArray(array) && array.length > 0;
 }
 

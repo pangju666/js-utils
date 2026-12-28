@@ -186,7 +186,7 @@ const ok = await copyToClipboard("待复制文本");
 
 | 函数 | 说明 |
 | --- | --- |
-| `isNotEmptyArray(array)` | 判断是否为非空数组，并将类型收窄为 `[unknown, ...unknown[]]` |
+| `isNotEmptyArray(array?)` | 判断是否为非空数组，并将类型收窄为 `[T, ...T[]]`，保留元素类型 |
 | `isNotEmptyString(value)` | 判断是否为非空字符串（不做 `trim`） |
 | `isNotBlankString(value)` | 判断是否为非空白字符串（`trim` 后长度大于 0） |
 | `isFiniteNumber(value)` | 判断是否为有限数字，排除 `NaN`、`±Infinity` 与非数字，并将类型收窄为 `number` |
