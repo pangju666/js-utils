@@ -1,11 +1,13 @@
-import { isString } from "es-toolkit/predicate";
+import { isNumber, isString } from "es-toolkit/predicate";
 
 /**
- * 判断值是否为非空数组，并将类型收窄为 `[T, ...T[]]`。
+ * 判断值是否为非空数组，并将类型收窄为 `[unknown, ...unknown[]]`。
  *
  * 只检查 `Array.isArray()` 与 `length > 0`，不检查元素内容。
+ * 入参为 `unknown` 时元素类型收窄为 `unknown`，需自行判定元素类型；
+ * 入参已有具体数组类型时，收窄结果与其相交，保留原元素类型。
  *
- * @param array - 待判断的值，接受 `null` 与 `undefined`
+ * @param array - 待判断的值，接受任意类型
  * @returns 非空数组时为 `true`
  *
  * @example
@@ -16,7 +18,7 @@ import { isString } from "es-toolkit/predicate";
  * }
  * ```
  */
-export function isNotEmptyArray<T>(array?: T[]): array is [T, ...T[]] {
+export function isNotEmptyArray(array: unknown): array is [unknown, ...unknown[]] {
   return Array.isArray(array) && array.length > 0;
 }
 
@@ -35,7 +37,7 @@ export function isNotEmptyArray<T>(array?: T[]): array is [T, ...T[]] {
  * isNotEmptyString("");    // false
  * ```
  */
-export function isNotEmptyString(value?: unknown): value is string {
+export function isNotEmptyString(value: unknown): value is string {
   return isString(value) && value.length > 0;
 }
 
@@ -53,6 +55,28 @@ export function isNotEmptyString(value?: unknown): value is string {
  * isNotBlankString("   "); // false
  * ```
  */
-export function isNotBlankString(value?: unknown): value is string {
+export function isNotBlankString(value: unknown): value is string {
   return isString(value) && value.trim().length > 0;
+}
+
+/**
+ * 判断值是否为有限数字。
+ *
+ * `NaN`、`±Infinity` 与非数字返回 `false`；不做字符串转数字，
+ * 包装对象（如 `new Number(1)`）同样返回 `false`。
+ *
+ * @param value - 待判断的值，接受 `null` 与 `undefined`
+ * @returns 有限数字时为 `true`，类型收窄为 `number`
+ *
+ * @example
+ * ```ts
+ * isFiniteNumber(1);        // true
+ * isFiniteNumber(0);        // true
+ * isFiniteNumber(NaN);      // false
+ * isFiniteNumber(Infinity); // false
+ * isFiniteNumber("1");      // false
+ * ```
+ */
+export function isFiniteNumber(value: unknown): value is number {
+  return isNumber(value) && Number.isFinite(value);
 }

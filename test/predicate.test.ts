@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   isNotBlankString,
+  isFiniteNumber,
   isNotEmptyArray,
   isNotEmptyString,
 } from "@/predicate";
@@ -24,7 +25,9 @@ describe("isNotEmptyArray", () => {
       false,
     );
     expect(isNotEmptyArray("ab" as unknown as string[])).toBe(false);
-    function probe(..._args: number[]) {
+    function probe(...args: number[]) {
+      expect(args).toEqual([1, 2]);
+      // eslint-disable-next-line prefer-rest-params -- 需要真实的 arguments 对象验证类数组不被误判
       return isNotEmptyArray(arguments as unknown as number[]);
     }
     expect(probe(1, 2)).toBe(false);
@@ -74,5 +77,36 @@ describe("isNotBlankString", () => {
     const value = " a ";
     isNotBlankString(value);
     expect(value).toBe(" a ");
+  });
+});
+
+describe("isFiniteNumber", () => {
+  it("有限数字为 true，含 0、负数与小数", () => {
+    expect(isFiniteNumber(1)).toBe(true);
+    expect(isFiniteNumber(0)).toBe(true);
+    expect(isFiniteNumber(-1)).toBe(true);
+    expect(isFiniteNumber(1.5)).toBe(true);
+    expect(isFiniteNumber(Number.MAX_SAFE_INTEGER)).toBe(true);
+  });
+
+  it("NaN 与 ±Infinity 为 false", () => {
+    expect(isFiniteNumber(NaN)).toBe(false);
+    expect(isFiniteNumber(Infinity)).toBe(false);
+    expect(isFiniteNumber(-Infinity)).toBe(false);
+  });
+
+  it("非数字为 false：字符串、null、undefined、包装对象、bigint", () => {
+    expect(isFiniteNumber("1")).toBe(false);
+    expect(isFiniteNumber(null)).toBe(false);
+    expect(isFiniteNumber(undefined)).toBe(false);
+    expect(isFiniteNumber(new Number(1))).toBe(false);
+    expect(isFiniteNumber(1n)).toBe(false);
+  });
+
+  it("可作为类型守卫收窄为 number", () => {
+    const value: unknown = 42;
+    if (isFiniteNumber(value)) {
+      expect(value.toFixed(1)).toBe("42.0");
+    }
   });
 });
