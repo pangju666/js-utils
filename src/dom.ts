@@ -299,13 +299,13 @@ export async function readResponseBytes(
  * 响应头；两者均缺失或无效时不触发进度回调。
  *
  * @param response - 待读取的响应，body 须未被消费；`null`/`undefined` 直接返回
- * @param callback - 行回调，每行触发一次，入参为不含换行符的行内容
+ * @param onLine - 行回调，每行触发一次，入参为不含换行符的行内容
  * @param options - 可选项
  * @param options.encoding - 解码字符集，默认 {@link UTF_8_CHARSET}（`"utf-8"`）
  * @param options.totalSize - 总字节数，有限数字时优先于 `Content-Length`
  * @param options.onProgress - 进度回调，入参为已累计读取字节数与总字节数；总量无效时不触发
  * @throws {Error} 非浏览器环境（SSR）调用
- * @throws {Error} 读取中断或 `callback` 抛出异常时原样传播
+ * @throws {Error} 读取中断或 `onLine` 抛出异常时原样传播
  *
  * @example
  * ```ts
@@ -317,7 +317,7 @@ export async function readResponseBytes(
  */
 export async function readLinesFromResponse(
   response: Response,
-  callback: (line: string) => void,
+  onLine: (line: string) => void,
   options?: {
     encoding?: string;
     totalSize?: number;
@@ -344,7 +344,7 @@ export async function readLinesFromResponse(
       ? parseInt(contentLengthHeader, 10)
       : NaN;
 
-  await readLinesFromStream(body, callback, {
+  await readLinesFromStream(body, onLine, {
     ...(options ?? {}),
     totalSize: actualTotalSize,
   });
@@ -358,12 +358,12 @@ export async function readLinesFromResponse(
  * `blob` 为 `null`/`undefined` 或非 `Blob` 时直接返回。
  *
  * @param blob - 待读取的 `Blob`，`File` 同样适用；`null`/`undefined` 或非 `Blob` 值直接返回
- * @param callback - 行回调，每行触发一次，入参为不含换行符的行内容
+ * @param onLine - 行回调，每行触发一次，入参为不含换行符的行内容
  * @param options - 可选项
  * @param options.encoding - 解码字符集，默认 {@link UTF_8_CHARSET}（`"utf-8"`）
  * @param options.onProgress - 进度回调，入参为已累计读取字节数与 `blob.size`
  * @throws {Error} 非浏览器环境（SSR）调用
- * @throws {Error} 读取中断或 `callback` 抛出异常时原样传播
+ * @throws {Error} 读取中断或 `onLine` 抛出异常时原样传播
  *
  * @example
  * ```ts
@@ -373,7 +373,7 @@ export async function readLinesFromResponse(
  */
 export async function readLinesFromBlob(
   blob: Blob,
-  callback: (line: string) => void,
+  onLine: (line: string) => void,
   options?: {
     encoding?: string;
     onProgress?: (processedSize: number, totalSize: number) => void;
@@ -387,7 +387,7 @@ export async function readLinesFromBlob(
     return;
   }
 
-  await readLinesFromStream(blob.stream(), callback, {
+  await readLinesFromStream(blob.stream(), onLine, {
     ...(options ?? {}),
     totalSize: blob.size,
   });
@@ -406,13 +406,13 @@ export async function readLinesFromBlob(
  * 入参为已累计读取的原始字节数（解码前）与 `totalSize`。
  *
  * @param stream - 待读取的字节流；`null`/`undefined` 直接返回
- * @param callback - 行回调，每行触发一次，入参为不含换行符的行内容
+ * @param onLine - 行回调，每行触发一次，入参为不含换行符的行内容
  * @param options - 可选项
  * @param options.encoding - 解码字符集，默认 {@link UTF_8_CHARSET}（`"utf-8"`）
  * @param options.totalSize - 总字节数，须为有限数字才会触发进度回调
  * @param options.onProgress - 进度回调，入参为已累计读取的原始字节数（解码前）与 `totalSize`
  * @throws {Error} 非浏览器环境（SSR）调用
- * @throws {Error} 读取中断或 `callback` 抛出异常时原样传播，reader 锁仍会释放
+ * @throws {Error} 读取中断或 `onLine` 抛出异常时原样传播，reader 锁仍会释放
  *
  * @example
  * ```ts
@@ -424,7 +424,7 @@ export async function readLinesFromBlob(
  */
 export async function readLinesFromStream(
   stream: ReadableStream<ArrayBuffer | Uint8Array>,
-  callback: (line: string) => void,
+  onLine: (line: string) => void,
   options?: {
     encoding?: string;
     totalSize?: number;
@@ -439,7 +439,7 @@ export async function readLinesFromStream(
     return;
   }
 
-  await forEachLineInStream(stream, callback, options);
+  await forEachLineInStream(stream, onLine, options);
 }
 
 /**
@@ -454,14 +454,14 @@ export async function readLinesFromStream(
  * 响应头；两者均缺失或无效时不触发进度回调。
  *
  * @param response - 待读取的响应，body 须未被消费；`null`/`undefined` 直接返回
- * @param callback - 批回调，入参为一组不含换行符的行，每批最多 `batchSize` 行
+ * @param onLines - 批回调，入参为一组不含换行符的行，每批最多 `batchSize` 行
  * @param options - 可选项
  * @param options.batchSize - 每批行数阈值，默认 `100`，应为正整数
  * @param options.encoding - 解码字符集，默认 {@link UTF_8_CHARSET}（`"utf-8"`）
  * @param options.totalSize - 总字节数，有限数字时优先于 `Content-Length`
  * @param options.onProgress - 进度回调，入参为已累计读取字节数与总字节数；总量无效时不触发
  * @throws {Error} 非浏览器环境（SSR）调用
- * @throws {Error} 读取中断或 `callback` 抛出异常时原样传播
+ * @throws {Error} 读取中断或 `onLines` 抛出异常时原样传播
  *
  * @example
  * ```ts
@@ -473,7 +473,7 @@ export async function readLinesFromStream(
  */
 export async function readBatchLinesFromResponse(
   response: Response,
-  callback: (lines: string[]) => void,
+  onLines: (lines: string[]) => void,
   options?: {
     batchSize?: number;
     encoding?: string;
@@ -501,7 +501,7 @@ export async function readBatchLinesFromResponse(
       ? parseInt(contentLengthHeader, 10)
       : NaN;
 
-  await readBatchLinesFromStream(body, callback, {
+  await readBatchLinesFromStream(body, onLines, {
     ...(options ?? {}),
     totalSize: actualTotalSize,
   });
@@ -515,13 +515,13 @@ export async function readBatchLinesFromResponse(
  * `blob` 为 `null`/`undefined` 或非 `Blob` 时直接返回。
  *
  * @param blob - 待读取的 `Blob`，`File` 同样适用；`null`/`undefined` 或非 `Blob` 值直接返回
- * @param callback - 批回调，入参为一组不含换行符的行，每批最多 `batchSize` 行
+ * @param onLines - 批回调，入参为一组不含换行符的行，每批最多 `batchSize` 行
  * @param options - 可选项
  * @param options.batchSize - 每批行数阈值，默认 `100`，应为正整数
  * @param options.encoding - 解码字符集，默认 {@link UTF_8_CHARSET}（`"utf-8"`）
  * @param options.onProgress - 进度回调，入参为已累计读取字节数与 `blob.size`
  * @throws {Error} 非浏览器环境（SSR）调用
- * @throws {Error} 读取中断或 `callback` 抛出异常时原样传播
+ * @throws {Error} 读取中断或 `onLines` 抛出异常时原样传播
  *
  * @example
  * ```ts
@@ -532,7 +532,7 @@ export async function readBatchLinesFromResponse(
  */
 export async function readBatchLinesFromBlob(
   blob: Blob,
-  callback: (lines: string[]) => void,
+  onLines: (lines: string[]) => void,
   options?: {
     batchSize?: number;
     encoding?: string;
@@ -547,7 +547,7 @@ export async function readBatchLinesFromBlob(
     return;
   }
 
-  await readBatchLinesFromStream(blob.stream(), callback, {
+  await readBatchLinesFromStream(blob.stream(), onLines, {
     ...(options ?? {}),
     totalSize: blob.size,
   });
@@ -564,14 +564,14 @@ export async function readBatchLinesFromBlob(
  * 入参为已累计读取的原始字节数（解码前）与 `totalSize`。
  *
  * @param stream - 待读取的字节流；`null`/`undefined` 直接返回
- * @param callback - 批回调，入参为一组不含换行符的行，每批最多 `batchSize` 行
+ * @param onLines - 批回调，入参为一组不含换行符的行，每批最多 `batchSize` 行
  * @param options - 可选项
  * @param options.batchSize - 每批行数阈值，默认 `100`，应为正整数
  * @param options.encoding - 解码字符集，默认 {@link UTF_8_CHARSET}（`"utf-8"`）
  * @param options.totalSize - 总字节数，须为有限数字才会触发进度回调
  * @param options.onProgress - 进度回调，入参为已累计读取的原始字节数（解码前）与 `totalSize`
  * @throws {Error} 非浏览器环境（SSR）调用
- * @throws {Error} 读取中断或 `callback` 抛出异常时原样传播，reader 锁仍会释放
+ * @throws {Error} 读取中断或 `onLines` 抛出异常时原样传播，reader 锁仍会释放
  *
  * @example
  * ```ts
@@ -584,7 +584,7 @@ export async function readBatchLinesFromBlob(
  */
 export async function readBatchLinesFromStream(
   stream: ReadableStream<ArrayBuffer | Uint8Array>,
-  callback: (lines: string[]) => void,
+  onLines: (lines: string[]) => void,
   options?: {
     batchSize?: number;
     encoding?: string;
@@ -604,7 +604,7 @@ export async function readBatchLinesFromStream(
 
   const flushBatch = () => {
     if (batch.length > 0) {
-      callback(batch);
+      onLines(batch);
       batch = [];
     }
   };
