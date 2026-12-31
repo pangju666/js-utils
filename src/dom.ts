@@ -30,7 +30,7 @@ export const UTF_8_CHARSET = "utf-8" as const;
  * 自行构造对象 URL 时不可在点击后立即回收，否则下载可能失败。
  *
  * @param url - 下载地址；空白字符串直接返回，不构造元素
- * @param options - 下载选项
+ * @param options - 下载选项，可选；省略时等同于空对象
  * @param options.filename - 建议的文件名，空白忽略；省略时由浏览器决定文件名，跨域时不生效
  * @param options.mimeType - 资源 MIME 类型提示，写入 `<a>` 的 `type` 属性，空白忽略；
  *   仅为类型提示，不强制浏览器按对应类型处理下载，跨域时同样不保证生效
@@ -44,7 +44,7 @@ export const UTF_8_CHARSET = "utf-8" as const;
  */
 export function downloadFile(
   url: string,
-  options: {
+  options?: {
     filename?: string;
     mimeType?: string;
   },
@@ -85,7 +85,7 @@ export function downloadFile(
  * 此类场景应调大 `delayMs`。
  *
  * @param blob - 待下载的 `Blob`，`File` 同样适用；非 `Blob` 值直接返回，不触发下载
- * @param options - 下载选项
+ * @param options - 下载选项，可选；省略时等同于空对象
  * @param options.filename - 建议的文件名，省略或空白时回退 `File.name`（仅入参为 `File` 时），
  *   否则由浏览器生成随机文件名
  * @param options.mimeType - 资源 MIME 类型提示，省略或空白时回退 `blob.type`；
@@ -96,17 +96,17 @@ export function downloadFile(
  * @example
  * ```ts
  * await downloadBlob(new Blob([csv], { type: "text/csv" }), { filename: "导出.csv" });
- * await downloadBlob(file, {}); // File 入参，自动使用 file.name
+ * await downloadBlob(file); // File 入参，自动使用 file.name
  * await downloadBlob(largeBlob, { filename: "备份.zip", delayMs: 10_000 });
  * ```
  */
 export async function downloadBlob(
   blob: Blob,
-  options: {
-    filename?: string,
-    mimeType?: string,
-    delayMs?: number,
-  }
+  options?: {
+    filename?: string;
+    mimeType?: string;
+    delayMs?: number;
+  },
 ): Promise<void> {
   if (!isBrowser()) {
     throw new Error("downloadBlob 只能在浏览器环境调用");

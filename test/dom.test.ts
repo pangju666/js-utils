@@ -210,6 +210,17 @@ describe("downloadFile", () => {
     expect(anchors[0].getAttribute("download")).toBe(null);
   });
 
+  it("options 整体省略时正常触发下载，不设置 download 与 type", () => {
+    const { anchors } = trackCreateElement();
+    const { clicked } = spyClick();
+
+    downloadFile("/api/export/report.xlsx");
+
+    expect(clicked).toHaveLength(1);
+    expect(anchors[0].getAttribute("download")).toBe(null);
+    expect(anchors[0].getAttribute("type")).toBe(null);
+  });
+
   it("设置 type 属性为传入的 MIME 类型，并去掉首尾空白", () => {
     const { anchors } = trackCreateElement();
     spyClick();
@@ -344,7 +355,7 @@ describe("downloadBlob", () => {
     vi.stubGlobal("window", undefined);
     vi.stubGlobal("document", undefined);
 
-    await expect(downloadBlob(new Blob(["hi"]), { delayMs: 0 })).rejects.toThrow(
+    await expect(downloadBlob(new Blob(["hi"]))).rejects.toThrow(
       "只能在浏览器环境调用",
     );
 
@@ -354,8 +365,8 @@ describe("downloadBlob", () => {
   it("非 Blob 入参直接返回，不创建对象 URL", async () => {
     const { create } = stubObjectUrl();
 
-    await downloadBlob(null as unknown as Blob, { delayMs: 0 });
-    await downloadBlob("hi" as unknown as Blob, { delayMs: 0 });
+    await downloadBlob(null as unknown as Blob);
+    await downloadBlob("hi" as unknown as Blob);
 
     expect(create).not.toHaveBeenCalled();
   });
@@ -446,6 +457,24 @@ describe("downloadBlob", () => {
     await vi.advanceTimersByTimeAsync(1000);
     await Promise.all([omitted, invalid]);
     expect(revoke).toHaveBeenCalledTimes(2);
+  });
+
+  it("options 整体省略时回退 File.name 与 blob.type，按 1000 毫秒回收", async () => {
+    vi.useFakeTimers();
+    const { revoke } = stubObjectUrl();
+    const { anchors } = trackCreateElement();
+    spyClick();
+    const file = new File(["hi"], "报告.txt", { type: "text/plain" });
+
+    const promise = downloadBlob(file);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(revoke).not.toHaveBeenCalled();
+    expect(anchors[0].getAttribute("download")).toBe("报告.txt");
+    expect(anchors[0].getAttribute("type")).toBe("text/plain");
+
+    await vi.advanceTimersByTimeAsync(1000);
+    await promise;
+    expect(revoke).toHaveBeenCalledWith("blob:mock-url");
   });
 
   it("回收失败仅打印警告，不抛出", async () => {
