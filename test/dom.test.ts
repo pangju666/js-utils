@@ -6,6 +6,9 @@ import {
   copyToClipboard,
   downloadBlob,
   downloadFile,
+  readLinesFromBlob,
+  readLinesFromResponse,
+  readLinesFromStream,
   readResponseBytes,
 } from "@/dom";
 
@@ -97,6 +100,7 @@ function fakeResponse(chunks: Uint8Array[], contentLength?: string): Response {
           index < chunks.length
             ? { done: false, value: chunks[index++] }
             : { done: true, value: undefined },
+        releaseLock: () => {},
       }),
     },
     headers: {
@@ -104,6 +108,30 @@ function fakeResponse(chunks: Uint8Array[], contentLength?: string): Response {
         name.toLowerCase() === "content-length" ? (contentLength ?? null) : null,
     },
   } as unknown as Response;
+}
+
+/** 构造最小字节流替身：逐块产出给定块，并记录 reader 锁的释放。 */
+function fakeStream(chunks: Array<Uint8Array | ArrayBuffer>): {
+  stream: ReadableStream<ArrayBuffer | Uint8Array>;
+  releaseLock: ReturnType<typeof vi.fn>;
+} {
+  let index = 0;
+  const releaseLock = vi.fn();
+  const stream = {
+    getReader: () => ({
+      read: async () =>
+        index < chunks.length
+          ? { done: false, value: chunks[index++] }
+          : { done: true, value: undefined },
+      releaseLock,
+    }),
+  } as unknown as ReadableStream<ArrayBuffer | Uint8Array>;
+  return { stream, releaseLock };
+}
+
+/** UTF-8 编码文本为字节块。 */
+function encode(text: string): Uint8Array {
+  return new TextEncoder().encode(text);
 }
 
 afterEach(() => {
@@ -121,7 +149,7 @@ describe("downloadFile", () => {
     vi.stubGlobal("window", undefined);
     vi.stubGlobal("document", undefined);
 
-    expect(() => downloadFile("/api/export/report.xlsx", "报表.xlsx")).toThrow(
+    expect(() => downloadFile("/api/export/report.xlsx", { filename: "报表.xlsx" })).toThrow(
       "只能在浏览器环境调用",
     );
 
@@ -132,8 +160,8 @@ describe("downloadFile", () => {
     const { anchors } = trackCreateElement();
     const { clicked } = spyClick();
 
-    downloadFile("");
-    downloadFile("   ");
+    downloadFile("", {});
+    downloadFile("   ", {});
 
     expect(anchors).toHaveLength(0);
     expect(clicked).toHaveLength(0);
@@ -143,7 +171,7 @@ describe("downloadFile", () => {
     const { anchors } = trackCreateElement();
     const { clicked, attached } = spyClick();
 
-    downloadFile("/api/export/report.xlsx", "报表.xlsx");
+    downloadFile("/api/export/report.xlsx", { filename: "报表.xlsx" });
 
     expect(clicked).toHaveLength(1);
     expect(attached[0]).toBe(true);
@@ -155,7 +183,7 @@ describe("downloadFile", () => {
     const { anchors } = trackCreateElement();
     spyClick();
 
-    downloadFile("/api/export/report.xlsx", "报表.xlsx");
+    downloadFile("/api/export/report.xlsx", { filename: "报表.xlsx" });
 
     const anchor = anchors[0];
     expect(anchor.getAttribute("href")).toBe("/api/export/report.xlsx");
@@ -168,7 +196,7 @@ describe("downloadFile", () => {
     const { anchors } = trackCreateElement();
     spyClick();
 
-    downloadFile("/api/export/report.xlsx", "  报表.xlsx  ");
+    downloadFile("/api/export/report.xlsx", { filename: "  报表.xlsx  " });
 
     expect(anchors[0].getAttribute("download")).toBe("报表.xlsx");
   });
@@ -177,7 +205,7 @@ describe("downloadFile", () => {
     const { anchors } = trackCreateElement();
     spyClick();
 
-    downloadFile("/api/export/report.xlsx");
+    downloadFile("/api/export/report.xlsx", {});
 
     expect(anchors[0].getAttribute("download")).toBe(null);
   });
@@ -186,7 +214,10 @@ describe("downloadFile", () => {
     const { anchors } = trackCreateElement();
     spyClick();
 
-    downloadFile("/api/export/report.xlsx", "报表.xlsx", "  text/csv  ");
+    downloadFile("/api/export/report.xlsx", {
+      filename: "报表.xlsx",
+      mimeType: "  text/csv  ",
+    });
 
     expect(anchors[0].getAttribute("type")).toBe("text/csv");
   });
@@ -195,10 +226,10 @@ describe("downloadFile", () => {
     const { anchors } = trackCreateElement();
     spyClick();
 
-    downloadFile("/api/export/report.xlsx", "报表.xlsx");
+    downloadFile("/api/export/report.xlsx", { filename: "报表.xlsx" });
     expect(anchors[0].getAttribute("type")).toBeNull();
 
-    downloadFile("/api/export/report.xlsx", "报表.xlsx", "   ");
+    downloadFile("/api/export/report.xlsx", { filename: "报表.xlsx", mimeType: "   " });
     expect(anchors[1].getAttribute("type")).toBeNull();
   });
 
@@ -206,7 +237,7 @@ describe("downloadFile", () => {
     const { anchors } = trackCreateElement();
     spyClick();
 
-    downloadFile("blob:http://localhost:3000/9f8e7d", "导出.csv");
+    downloadFile("blob:http://localhost:3000/9f8e7d", { filename: "导出.csv" });
 
     expect(anchors[0].getAttribute("href")).toBe(
       "blob:http://localhost:3000/9f8e7d",
@@ -313,7 +344,7 @@ describe("downloadBlob", () => {
     vi.stubGlobal("window", undefined);
     vi.stubGlobal("document", undefined);
 
-    await expect(downloadBlob(new Blob(["hi"]))).rejects.toThrow(
+    await expect(downloadBlob(new Blob(["hi"]), { delayMs: 0 })).rejects.toThrow(
       "只能在浏览器环境调用",
     );
 
@@ -323,8 +354,8 @@ describe("downloadBlob", () => {
   it("非 Blob 入参直接返回，不创建对象 URL", async () => {
     const { create } = stubObjectUrl();
 
-    await downloadBlob(null as unknown as Blob);
-    await downloadBlob("hi" as unknown as Blob);
+    await downloadBlob(null as unknown as Blob, { delayMs: 0 });
+    await downloadBlob("hi" as unknown as Blob, { delayMs: 0 });
 
     expect(create).not.toHaveBeenCalled();
   });
@@ -335,7 +366,7 @@ describe("downloadBlob", () => {
     const { clicked } = spyClick();
     const blob = new Blob(["hi"], { type: "text/plain" });
 
-    await downloadBlob(blob, "导出.txt", undefined, 0);
+    await downloadBlob(blob, { filename: "导出.txt", delayMs: 0 });
 
     expect(create).toHaveBeenCalledWith(blob);
     expect(clicked).toHaveLength(1);
@@ -350,7 +381,7 @@ describe("downloadBlob", () => {
     spyClick();
     const file = new File(["hi"], "报告.txt", { type: "text/plain" });
 
-    await downloadBlob(file, undefined, undefined, 0);
+    await downloadBlob(file, { delayMs: 0 });
 
     expect(anchors[0].getAttribute("download")).toBe("报告.txt");
   });
@@ -360,7 +391,7 @@ describe("downloadBlob", () => {
     const { anchors } = trackCreateElement();
     spyClick();
 
-    await downloadBlob(new Blob(["hi"]), undefined, undefined, 0);
+    await downloadBlob(new Blob(["hi"]), { delayMs: 0 });
 
     expect(anchors[0].getAttribute("download")).toBe(null);
   });
@@ -371,8 +402,12 @@ describe("downloadBlob", () => {
     spyClick();
     const blob = new Blob(["hi"], { type: "text/plain" });
 
-    await downloadBlob(blob, "a.txt", undefined, 0);
-    await downloadBlob(blob, "a.txt", "text/csv", 0);
+    await downloadBlob(blob, { filename: "a.txt", delayMs: 0 });
+    await downloadBlob(blob, {
+      filename: "a.txt",
+      mimeType: "text/csv",
+      delayMs: 0,
+    });
 
     expect(anchors[0].getAttribute("type")).toBe("text/plain");
     expect(anchors[1].getAttribute("type")).toBe("text/csv");
@@ -383,13 +418,34 @@ describe("downloadBlob", () => {
     const { revoke } = stubObjectUrl();
     spyClick();
 
-    const promise = downloadBlob(new Blob(["hi"]), "a.txt", undefined, 1000);
+    const promise = downloadBlob(new Blob(["hi"]), {
+      filename: "a.txt",
+      delayMs: 1000,
+    });
     await vi.advanceTimersByTimeAsync(0);
     expect(revoke).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(1000);
     await promise;
     expect(revoke).toHaveBeenCalledWith("blob:mock-url");
+  });
+
+  it("delayMs 省略或非有限数字时按 1000 毫秒回收", async () => {
+    vi.useFakeTimers();
+    const { revoke } = stubObjectUrl();
+    spyClick();
+
+    const omitted = downloadBlob(new Blob(["hi"]), { filename: "a.txt" });
+    const invalid = downloadBlob(new Blob(["hi"]), {
+      filename: "b.txt",
+      delayMs: NaN,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(revoke).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1000);
+    await Promise.all([omitted, invalid]);
+    expect(revoke).toHaveBeenCalledTimes(2);
   });
 
   it("回收失败仅打印警告，不抛出", async () => {
@@ -401,7 +457,7 @@ describe("downloadBlob", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     await expect(
-      downloadBlob(new Blob(["hi"]), "a.txt", undefined, 0),
+      downloadBlob(new Blob(["hi"]), { filename: "a.txt", delayMs: 0 }),
     ).resolves.toBeUndefined();
     expect(warn).toHaveBeenCalled();
   });
@@ -474,14 +530,14 @@ describe("readResponseBytes", () => {
     ]);
   });
 
-  it("无 Content-Length 且未传 totalSize 时进度总量为 NaN", async () => {
-    const totals: number[] = [];
+  it("无 Content-Length 且未传 totalSize 时不触发进度回调", async () => {
+    const onProgress = vi.fn();
     const response = fakeResponse([new Uint8Array([1])]);
 
-    await readResponseBytes(response, (_p, t) => totals.push(t));
+    const bytes = await readResponseBytes(response, onProgress);
 
-    expect(totals).toHaveLength(1);
-    expect(Number.isNaN(totals[0])).toBe(true);
+    expect(bytes).toEqual(new Uint8Array([1]));
+    expect(onProgress).not.toHaveBeenCalled();
   });
 
   it("空 body 流返回空字节序列，不触发进度回调", async () => {
@@ -501,5 +557,261 @@ describe("readResponseBytes", () => {
     } as unknown as Response;
 
     await expect(readResponseBytes(response)).rejects.toBe(boom);
+  });
+});
+
+describe("readLinesFromStream", () => {
+  it("非浏览器环境抛出异常", async () => {
+    vi.stubGlobal("window", undefined);
+    vi.stubGlobal("document", undefined);
+
+    const { stream } = fakeStream([]);
+    await expect(readLinesFromStream(stream, vi.fn())).rejects.toThrow(
+      "只能在浏览器环境调用",
+    );
+
+    vi.unstubAllGlobals();
+  });
+
+  it("stream 为 null/undefined 时直接返回", async () => {
+    const callback = vi.fn();
+
+    await readLinesFromStream(
+      null as unknown as ReadableStream<Uint8Array>,
+      callback,
+    );
+    await readLinesFromStream(
+      undefined as unknown as ReadableStream<Uint8Array>,
+      callback,
+    );
+
+    expect(callback).not.toHaveBeenCalled();
+  });
+
+  it("跨块切分、块内 \\r\\n 归一化，空行与末行残行均回调", async () => {
+    const lines: string[] = [];
+    const { stream } = fakeStream([
+      encode("a\r\nb"),
+      encode("\n\nc\n"),
+      encode("d"),
+    ]);
+
+    await readLinesFromStream(stream, (line) => lines.push(line));
+
+    expect(lines).toEqual(["a", "b", "", "c", "d"]);
+  });
+
+  it("以换行符结尾时不产生多余空行", async () => {
+    const lines: string[] = [];
+    const { stream } = fakeStream([encode("a\nb\n")]);
+
+    await readLinesFromStream(stream, (line) => lines.push(line));
+
+    expect(lines).toEqual(["a", "b"]);
+  });
+
+  it("跨块的多字节字符正确拼接", async () => {
+    const lines: string[] = [];
+    const { stream } = fakeStream([
+      new Uint8Array([0xe4, 0xbd]),
+      new Uint8Array([0xa0, 0x0a]),
+    ]);
+
+    await readLinesFromStream(stream, (line) => lines.push(line));
+
+    expect(lines).toEqual(["你"]);
+  });
+
+  it("ArrayBuffer 块同样可解码", async () => {
+    const lines: string[] = [];
+    const { stream } = fakeStream([encode("hi\n").buffer as ArrayBuffer]);
+
+    await readLinesFromStream(stream, (line) => lines.push(line));
+
+    expect(lines).toEqual(["hi"]);
+  });
+
+  it("按指定 encoding 解码", async () => {
+    const lines: string[] = [];
+    const { stream } = fakeStream([new Uint8Array([0xd6, 0xd0, 0x0a])]);
+
+    await readLinesFromStream(stream, (line) => lines.push(line), {
+      encoding: "gbk",
+    });
+
+    expect(lines).toEqual(["中"]);
+  });
+
+  it("totalSize 有限时按原始字节数逐块报告进度", async () => {
+    const lines: string[] = [];
+    const progress: Array<[number, number]> = [];
+    const { stream } = fakeStream([encode("a\n"), encode("bc")]);
+
+    await readLinesFromStream(stream, (line) => lines.push(line), {
+      totalSize: 4,
+      onProgress: (p, t) => progress.push([p, t]),
+    });
+
+    expect(lines).toEqual(["a", "bc"]);
+    expect(progress).toEqual([
+      [2, 4],
+      [4, 4],
+    ]);
+  });
+
+  it("totalSize 缺失或非有限数字时不触发进度回调", async () => {
+    const onProgress = vi.fn();
+
+    await readLinesFromStream(fakeStream([encode("a\n")]).stream, vi.fn(), {
+      onProgress,
+    });
+    await readLinesFromStream(fakeStream([encode("a\n")]).stream, vi.fn(), {
+      totalSize: NaN,
+      onProgress,
+    });
+
+    expect(onProgress).not.toHaveBeenCalled();
+  });
+
+  it("callback 抛出异常时原样传播，reader 锁仍释放", async () => {
+    const boom = new Error("callback failed");
+    const { stream, releaseLock } = fakeStream([encode("a\nb\n")]);
+
+    await expect(
+      readLinesFromStream(stream, () => {
+        throw boom;
+      }),
+    ).rejects.toBe(boom);
+    expect(releaseLock).toHaveBeenCalled();
+  });
+
+  it("读取结束后释放 reader 锁", async () => {
+    const { stream, releaseLock } = fakeStream([encode("a\n")]);
+
+    await readLinesFromStream(stream, vi.fn());
+
+    expect(releaseLock).toHaveBeenCalled();
+  });
+});
+
+describe("readLinesFromResponse", () => {
+  it("非浏览器环境抛出异常", async () => {
+    vi.stubGlobal("window", undefined);
+    vi.stubGlobal("document", undefined);
+
+    await expect(
+      readLinesFromResponse(fakeResponse([]), vi.fn()),
+    ).rejects.toThrow("只能在浏览器环境调用");
+
+    vi.unstubAllGlobals();
+  });
+
+  it("response 为 null/undefined 或 body 缺失时直接返回", async () => {
+    const callback = vi.fn();
+
+    await readLinesFromResponse(null as unknown as Response, callback);
+    await readLinesFromResponse(undefined as unknown as Response, callback);
+    await readLinesFromResponse(
+      { headers: { get: () => null } } as unknown as Response,
+      callback,
+    );
+
+    expect(callback).not.toHaveBeenCalled();
+  });
+
+  it("逐行读取并回退 Content-Length 报告进度", async () => {
+    const lines: string[] = [];
+    const progress: Array<[number, number]> = [];
+    const response = fakeResponse([encode("a\n"), encode("b")], "3");
+
+    await readLinesFromResponse(response, (line) => lines.push(line), {
+      onProgress: (p, t) => progress.push([p, t]),
+    });
+
+    expect(lines).toEqual(["a", "b"]);
+    expect(progress).toEqual([
+      [2, 3],
+      [3, 3],
+    ]);
+  });
+
+  it("显式 totalSize 优先于 Content-Length", async () => {
+    const progress: Array<[number, number]> = [];
+    const response = fakeResponse([encode("a\n")], "999");
+
+    await readLinesFromResponse(response, vi.fn(), {
+      totalSize: 10,
+      onProgress: (p, t) => progress.push([p, t]),
+    });
+
+    expect(progress).toEqual([[2, 10]]);
+  });
+
+  it("总量均无效时不触发进度回调", async () => {
+    const lines: string[] = [];
+    const onProgress = vi.fn();
+
+    await readLinesFromResponse(
+      fakeResponse([encode("a\n")]),
+      (line) => lines.push(line),
+      { onProgress },
+    );
+
+    expect(lines).toEqual(["a"]);
+    expect(onProgress).not.toHaveBeenCalled();
+  });
+});
+
+describe("readLinesFromBlob", () => {
+  it("非浏览器环境抛出异常", async () => {
+    vi.stubGlobal("window", undefined);
+    vi.stubGlobal("document", undefined);
+
+    await expect(readLinesFromBlob(new Blob(["a"]), vi.fn())).rejects.toThrow(
+      "只能在浏览器环境调用",
+    );
+
+    vi.unstubAllGlobals();
+  });
+
+  it("null 或非 Blob 入参直接返回", async () => {
+    const callback = vi.fn();
+
+    await readLinesFromBlob(null as unknown as Blob, callback);
+    await readLinesFromBlob("hi" as unknown as Blob, callback);
+
+    expect(callback).not.toHaveBeenCalled();
+  });
+
+  it("逐行读取，进度总量为 blob.size", async () => {
+    const lines: string[] = [];
+    const progress: Array<[number, number]> = [];
+    const blob = new Blob(["a\nb"]);
+    const { stream } = fakeStream([encode("a\n"), encode("b")]);
+    Object.defineProperty(blob, "stream", { value: () => stream });
+
+    await readLinesFromBlob(blob, (line) => lines.push(line), {
+      onProgress: (p, t) => progress.push([p, t]),
+    });
+
+    expect(lines).toEqual(["a", "b"]);
+    expect(progress).toEqual([
+      [2, 3],
+      [3, 3],
+    ]);
+  });
+
+  it("按指定 encoding 解码", async () => {
+    const lines: string[] = [];
+    const bytes = new Uint8Array([0xd6, 0xd0, 0x0a]);
+    const blob = new Blob([bytes]);
+    const { stream } = fakeStream([bytes]);
+    Object.defineProperty(blob, "stream", { value: () => stream });
+
+    await readLinesFromBlob(blob, (line) => lines.push(line), {
+      encoding: "gbk",
+    });
+
+    expect(lines).toEqual(["中"]);
   });
 });
