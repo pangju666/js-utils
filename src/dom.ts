@@ -1,7 +1,8 @@
 import {
   isArrayBuffer,
   isBlob,
-  isBrowser, isFile,
+  isBrowser,
+  isFile,
   isFunction,
   isNil,
   isNotNil,
@@ -235,10 +236,7 @@ export async function copyToClipboard(text: string) {
  */
 export async function readResponseBytes(
   response: Response,
-  onProgress?: (
-    processedSize: number,
-    totalSize: number,
-  ) => void,
+  onProgress?: (processedSize: number, totalSize: number) => void,
   totalSize?: number,
 ): Promise<Uint8Array<ArrayBuffer> | null> {
   if (!isBrowser()) {
@@ -256,9 +254,11 @@ export async function readResponseBytes(
 
   const reader = body.getReader();
   const contentLengthHeader = response.headers.get("Content-Length");
-  const actualTotalSize = isFiniteNumber(totalSize) ? totalSize : isNotBlankString(contentLengthHeader)
-    ? parseInt(contentLengthHeader, 10)
-    : NaN;
+  const actualTotalSize = isFiniteNumber(totalSize)
+    ? totalSize
+    : isNotBlankString(contentLengthHeader)
+      ? parseInt(contentLengthHeader, 10)
+      : NaN;
   const hasTotalSize = !Number.isNaN(actualTotalSize);
 
   const chunks: Uint8Array[] = [];
@@ -290,7 +290,7 @@ export async function readResponseBytes(
 /**
  * 逐行读取响应体文本，每行回调一次。
  *
- * 内部交给 {@link readLinesFromStream} 处理：按 `\n` 切分（块内 `\r\n` 归一化），
+ * 内部交给 {@link readLinesFromStream} 处理：按 `\n` 切分（`\r\n` 归一化，含跨块情形），
  * 回调收到不含换行符的行内容，空行同样回调；末行无换行符时也会回调。
  * `response` 为 `null`/`undefined`，或 `response.body` 为空（如 204、HEAD 响应，
  * 或 body 已被消费）时直接返回。
@@ -397,9 +397,10 @@ export async function readLinesFromBlob(
  * 逐行读取字节流文本，每行回调一次。
  *
  * 逐块读取并经 `TextDecoder` 流式解码，跨块的多字节字符可正确拼接；
- * 块内 `\r\n` 归一化为 `\n` 后按 `\n` 切分，回调收到不含换行符的行内容，空行同样回调。
+ * `\r\n` 归一化为 `\n`（含跨块情形）后按 `\n` 切分，回调收到不含换行符的行内容，空行同样回调。
  * 流结束后冲刷解码器，末尾无换行符的残行也会回调；以换行符结尾时不产生多余空行。
  * `ArrayBuffer` 块先包装为 `Uint8Array` 再解码；结束后释放 reader 锁。
+ * 需要按批回调以减少调用次数时，使用 {@link readBatchLinesFromStream}。
  *
  * 进度回调仅在同时提供 `onProgress` 与有限数字 `totalSize` 时触发，每块一次，
  * 入参为已累计读取的原始字节数（解码前）与 `totalSize`。
@@ -438,8 +439,202 @@ export async function readLinesFromStream(
     return;
   }
 
+  await forEachLineInStream(stream, callback, options);
+}
+
+/**
+ * 逐行读取响应体文本，按批回调，每批一组行。
+ *
+ * 切分与解码规则同 {@link readLinesFromResponse}，区别在于回调按批接收行：
+ * 累计行数达到 `batchSize` 时回调一次，流结束后不足一批的剩余行再回调一次，
+ * 无任何行时不回调。`response` 为 `null`/`undefined`，或 `response.body` 为空
+ * （如 204、HEAD 响应，或 body 已被消费）时直接返回。
+ *
+ * 进度总量优先取 `options.totalSize`（有限数字时生效），否则取 `Content-Length`
+ * 响应头；两者均缺失或无效时不触发进度回调。
+ *
+ * @param response - 待读取的响应，body 须未被消费；`null`/`undefined` 直接返回
+ * @param callback - 批回调，入参为一组不含换行符的行，每批最多 `batchSize` 行
+ * @param options - 可选项
+ * @param options.batchSize - 每批行数阈值，默认 `100`，应为正整数
+ * @param options.encoding - 解码字符集，默认 {@link UTF_8_CHARSET}（`"utf-8"`）
+ * @param options.totalSize - 总字节数，有限数字时优先于 `Content-Length`
+ * @param options.onProgress - 进度回调，入参为已累计读取字节数与总字节数；总量无效时不触发
+ * @throws {Error} 非浏览器环境（SSR）调用
+ * @throws {Error} 读取中断或 `callback` 抛出异常时原样传播
+ *
+ * @example
+ * ```ts
+ * const response = await fetch("/api/logs/app.log");
+ * await readBatchLinesFromResponse(response, (lines) => appendRows(lines), {
+ *   batchSize: 500,
+ * });
+ * ```
+ */
+export async function readBatchLinesFromResponse(
+  response: Response,
+  callback: (lines: string[]) => void,
+  options?: {
+    batchSize?: number;
+    encoding?: string;
+    totalSize?: number;
+    onProgress?: (processedSize: number, totalSize: number) => void;
+  },
+) {
+  if (!isBrowser()) {
+    throw new Error("readBatchLinesFromResponse 只能在浏览器环境调用");
+  }
+
+  if (isNil(response)) {
+    return;
+  }
+
+  const body = response.body;
+  if (isNil(body)) {
+    return;
+  }
+
+  const contentLengthHeader = response.headers.get("Content-Length");
+  const actualTotalSize = isFiniteNumber(options?.totalSize)
+    ? options?.totalSize
+    : isNotBlankString(contentLengthHeader)
+      ? parseInt(contentLengthHeader, 10)
+      : NaN;
+
+  await readBatchLinesFromStream(body, callback, {
+    ...(options ?? {}),
+    totalSize: actualTotalSize,
+  });
+}
+
+/**
+ * 逐行读取 `Blob` 文本，按批回调，每批一组行。
+ *
+ * 通过 `blob.stream()` 交给 {@link readBatchLinesFromStream} 处理，切分与回调规则一致。
+ * 进度总量固定为 `blob.size`，传入 `onProgress` 即可获得进度。
+ * `blob` 为 `null`/`undefined` 或非 `Blob` 时直接返回。
+ *
+ * @param blob - 待读取的 `Blob`，`File` 同样适用；`null`/`undefined` 或非 `Blob` 值直接返回
+ * @param callback - 批回调，入参为一组不含换行符的行，每批最多 `batchSize` 行
+ * @param options - 可选项
+ * @param options.batchSize - 每批行数阈值，默认 `100`，应为正整数
+ * @param options.encoding - 解码字符集，默认 {@link UTF_8_CHARSET}（`"utf-8"`）
+ * @param options.onProgress - 进度回调，入参为已累计读取字节数与 `blob.size`
+ * @throws {Error} 非浏览器环境（SSR）调用
+ * @throws {Error} 读取中断或 `callback` 抛出异常时原样传播
+ *
+ * @example
+ * ```ts
+ * await readBatchLinesFromBlob(file, (lines) => appendRows(lines), {
+ *   batchSize: 500,
+ * });
+ * ```
+ */
+export async function readBatchLinesFromBlob(
+  blob: Blob,
+  callback: (lines: string[]) => void,
+  options?: {
+    batchSize?: number;
+    encoding?: string;
+    onProgress?: (processedSize: number, totalSize: number) => void;
+  },
+) {
+  if (!isBrowser()) {
+    throw new Error("readBatchLinesFromBlob 只能在浏览器环境调用");
+  }
+
+  if (isNil(blob) || !isBlob(blob)) {
+    return;
+  }
+
+  await readBatchLinesFromStream(blob.stream(), callback, {
+    ...(options ?? {}),
+    totalSize: blob.size,
+  });
+}
+
+/**
+ * 逐行读取字节流文本，按批回调，每批一组行。
+ *
+ * 切分与解码规则同 {@link readLinesFromStream}：流式解码、`\r\n` 归一化（含跨块情形）、
+ * 空行与末行无换行符的残行同样计入批次。累计行数达到 `batchSize` 时回调一次，
+ * 流结束后不足一批的剩余行再回调一次；无任何行时不回调。结束后释放 reader 锁。
+ *
+ * 进度回调仅在同时提供 `onProgress` 与有限数字 `totalSize` 时触发，每块一次，
+ * 入参为已累计读取的原始字节数（解码前）与 `totalSize`。
+ *
+ * @param stream - 待读取的字节流；`null`/`undefined` 直接返回
+ * @param callback - 批回调，入参为一组不含换行符的行，每批最多 `batchSize` 行
+ * @param options - 可选项
+ * @param options.batchSize - 每批行数阈值，默认 `100`，应为正整数
+ * @param options.encoding - 解码字符集，默认 {@link UTF_8_CHARSET}（`"utf-8"`）
+ * @param options.totalSize - 总字节数，须为有限数字才会触发进度回调
+ * @param options.onProgress - 进度回调，入参为已累计读取的原始字节数（解码前）与 `totalSize`
+ * @throws {Error} 非浏览器环境（SSR）调用
+ * @throws {Error} 读取中断或 `callback` 抛出异常时原样传播，reader 锁仍会释放
+ *
+ * @example
+ * ```ts
+ * await readBatchLinesFromStream(file.stream(), (lines) => appendRows(lines), {
+ *   batchSize: 500,
+ *   totalSize: file.size,
+ *   onProgress: (received, total) => console.log(`${received}/${total}`),
+ * });
+ * ```
+ */
+export async function readBatchLinesFromStream(
+  stream: ReadableStream<ArrayBuffer | Uint8Array>,
+  callback: (lines: string[]) => void,
+  options?: {
+    batchSize?: number;
+    encoding?: string;
+    totalSize?: number;
+    onProgress?: (processedSize: number, totalSize: number) => void;
+  },
+) {
+  if (!isBrowser()) {
+    throw new Error("readBatchLinesFromStream 只能在浏览器环境调用");
+  }
+  if (isNil(stream)) {
+    return;
+  }
+
+  const batchSize = options?.batchSize ?? 100;
+  let batch: string[] = [];
+
+  const flushBatch = () => {
+    if (batch.length > 0) {
+      callback(batch);
+      batch = [];
+    }
+  };
+
+  await forEachLineInStream(
+    stream,
+    (line) => {
+      batch.push(line);
+      if (batch.length >= batchSize) {
+        flushBatch();
+      }
+    },
+    options,
+  );
+
+  flushBatch();
+}
+
+async function forEachLineInStream(
+  stream: ReadableStream<ArrayBuffer | Uint8Array>,
+  onLine: (line: string) => void,
+  options?: {
+    encoding?: string;
+    totalSize?: number;
+    onProgress?: (processedSize: number, totalSize: number) => void;
+  },
+): Promise<void> {
   const reader = stream.getReader();
   const decoder = new TextDecoder(options?.encoding ?? UTF_8_CHARSET);
+
   let buffer = "";
   let totalProcessedSize = 0;
   const hasTotalSize = isFiniteNumber(options?.totalSize);
@@ -453,14 +648,15 @@ export async function readLinesFromStream(
 
       const bytes = isArrayBuffer(value) ? new Uint8Array(value) : value;
 
-      buffer += decoder.decode(bytes, { stream: true }).replace(/\r\n/g, "\n");
+      buffer += decoder.decode(bytes, { stream: true });
+      buffer = buffer.replace(/\r\n/g, "\n");
       totalProcessedSize += bytes.byteLength;
 
       const lines = buffer.split("\n");
-      buffer = lines.pop() || "";
+      buffer = lines.pop() ?? "";
 
       for (const line of lines) {
-        callback(line);
+        onLine(line);
       }
 
       if (hasTotalSize) {
@@ -471,10 +667,11 @@ export async function readLinesFromStream(
     const tail = decoder.decode();
     if (tail) {
       buffer += tail;
+      buffer = buffer.replace(/\r\n/g, "\n");
     }
 
     if (isNotEmptyString(buffer)) {
-      callback(buffer);
+      onLine(buffer);
     }
   } finally {
     reader.releaseLock();

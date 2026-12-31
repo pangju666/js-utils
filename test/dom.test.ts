@@ -6,6 +6,9 @@ import {
   copyToClipboard,
   downloadBlob,
   downloadFile,
+  readBatchLinesFromBlob,
+  readBatchLinesFromResponse,
+  readBatchLinesFromStream,
   readLinesFromBlob,
   readLinesFromResponse,
   readLinesFromStream,
@@ -105,7 +108,9 @@ function fakeResponse(chunks: Uint8Array[], contentLength?: string): Response {
     },
     headers: {
       get: (name: string) =>
-        name.toLowerCase() === "content-length" ? (contentLength ?? null) : null,
+        name.toLowerCase() === "content-length"
+          ? (contentLength ?? null)
+          : null,
     },
   } as unknown as Response;
 }
@@ -149,9 +154,9 @@ describe("downloadFile", () => {
     vi.stubGlobal("window", undefined);
     vi.stubGlobal("document", undefined);
 
-    expect(() => downloadFile("/api/export/report.xlsx", { filename: "报表.xlsx" })).toThrow(
-      "只能在浏览器环境调用",
-    );
+    expect(() =>
+      downloadFile("/api/export/report.xlsx", { filename: "报表.xlsx" }),
+    ).toThrow("只能在浏览器环境调用");
 
     vi.unstubAllGlobals();
   });
@@ -240,7 +245,10 @@ describe("downloadFile", () => {
     downloadFile("/api/export/report.xlsx", { filename: "报表.xlsx" });
     expect(anchors[0].getAttribute("type")).toBeNull();
 
-    downloadFile("/api/export/report.xlsx", { filename: "报表.xlsx", mimeType: "   " });
+    downloadFile("/api/export/report.xlsx", {
+      filename: "报表.xlsx",
+      mimeType: "   ",
+    });
     expect(anchors[1].getAttribute("type")).toBeNull();
   });
 
@@ -506,9 +514,13 @@ describe("readResponseBytes", () => {
 
   it("response 为 null/undefined 或 body 缺失时返回 null", async () => {
     expect(await readResponseBytes(null as unknown as Response)).toBeNull();
-    expect(await readResponseBytes(undefined as unknown as Response)).toBeNull();
     expect(
-      await readResponseBytes({ headers: { get: () => null } } as unknown as Response),
+      await readResponseBytes(undefined as unknown as Response),
+    ).toBeNull();
+    expect(
+      await readResponseBytes({
+        headers: { get: () => null },
+      } as unknown as Response),
     ).toBeNull();
   });
 
@@ -842,5 +854,269 @@ describe("readLinesFromBlob", () => {
     });
 
     expect(lines).toEqual(["中"]);
+  });
+});
+
+describe("readBatchLinesFromStream", () => {
+  it("非浏览器环境抛出异常", async () => {
+    vi.stubGlobal("window", undefined);
+    vi.stubGlobal("document", undefined);
+
+    const { stream } = fakeStream([]);
+    await expect(readBatchLinesFromStream(stream, vi.fn())).rejects.toThrow(
+      "只能在浏览器环境调用",
+    );
+
+    vi.unstubAllGlobals();
+  });
+
+  it("stream 为 null/undefined 时直接返回", async () => {
+    const callback = vi.fn();
+
+    await readBatchLinesFromStream(
+      null as unknown as ReadableStream<Uint8Array>,
+      callback,
+    );
+    await readBatchLinesFromStream(
+      undefined as unknown as ReadableStream<Uint8Array>,
+      callback,
+    );
+
+    expect(callback).not.toHaveBeenCalled();
+  });
+
+  it("达到 batchSize 回调一批，末尾不足一批的剩余行再回调", async () => {
+    const batches: string[][] = [];
+    const { stream } = fakeStream([encode("a\nb\nc\nd\ne")]);
+
+    await readBatchLinesFromStream(stream, (lines) => batches.push(lines), {
+      batchSize: 2,
+    });
+
+    expect(batches).toEqual([["a", "b"], ["c", "d"], ["e"]]);
+  });
+
+  it("batchSize 省略时默认 100", async () => {
+    const batches: string[][] = [];
+    const text =
+      Array.from({ length: 105 }, (_, i) => `l${i}`).join("\n") + "\n";
+    const { stream } = fakeStream([encode(text)]);
+
+    await readBatchLinesFromStream(stream, (lines) => batches.push(lines));
+
+    expect(batches.map((lines) => lines.length)).toEqual([100, 5]);
+    expect(batches[0][0]).toBe("l0");
+    expect(batches[1][4]).toBe("l104");
+  });
+
+  it("无任何行时不回调", async () => {
+    const callback = vi.fn();
+
+    await readBatchLinesFromStream(fakeStream([]).stream, callback);
+    await readBatchLinesFromStream(fakeStream([encode("")]).stream, callback);
+
+    expect(callback).not.toHaveBeenCalled();
+  });
+
+  it("空行与末行残行计入批次，跨块 \\r\\n 归一化", async () => {
+    const batches: string[][] = [];
+    const { stream } = fakeStream([
+      encode("a\r"),
+      encode("\n\nb\n"),
+      encode("c"),
+    ]);
+
+    await readBatchLinesFromStream(stream, (lines) => batches.push(lines), {
+      batchSize: 10,
+    });
+
+    expect(batches).toEqual([["a", "", "b", "c"]]);
+  });
+
+  it("totalSize 有限时按原始字节数逐块报告进度", async () => {
+    const batches: string[][] = [];
+    const progress: Array<[number, number]> = [];
+    const { stream } = fakeStream([encode("a\n"), encode("bc")]);
+
+    await readBatchLinesFromStream(stream, (lines) => batches.push(lines), {
+      totalSize: 4,
+      onProgress: (p, t) => progress.push([p, t]),
+    });
+
+    expect(batches).toEqual([["a", "bc"]]);
+    expect(progress).toEqual([
+      [2, 4],
+      [4, 4],
+    ]);
+  });
+
+  it("totalSize 缺失或非有限数字时不触发进度回调", async () => {
+    const onProgress = vi.fn();
+
+    await readBatchLinesFromStream(
+      fakeStream([encode("a\n")]).stream,
+      vi.fn(),
+      {
+        onProgress,
+      },
+    );
+    await readBatchLinesFromStream(
+      fakeStream([encode("a\n")]).stream,
+      vi.fn(),
+      {
+        totalSize: NaN,
+        onProgress,
+      },
+    );
+
+    expect(onProgress).not.toHaveBeenCalled();
+  });
+
+  it("按指定 encoding 解码", async () => {
+    const batches: string[][] = [];
+    const { stream } = fakeStream([new Uint8Array([0xd6, 0xd0, 0x0a])]);
+
+    await readBatchLinesFromStream(stream, (lines) => batches.push(lines), {
+      encoding: "gbk",
+    });
+
+    expect(batches).toEqual([["中"]]);
+  });
+
+  it("callback 抛出异常时原样传播，reader 锁仍释放", async () => {
+    const boom = new Error("callback failed");
+    const { stream, releaseLock } = fakeStream([encode("a\nb\n")]);
+
+    await expect(
+      readBatchLinesFromStream(
+        stream,
+        () => {
+          throw boom;
+        },
+        { batchSize: 1 },
+      ),
+    ).rejects.toBe(boom);
+    expect(releaseLock).toHaveBeenCalled();
+  });
+
+  it("读取结束后释放 reader 锁", async () => {
+    const { stream, releaseLock } = fakeStream([encode("a\n")]);
+
+    await readBatchLinesFromStream(stream, vi.fn());
+
+    expect(releaseLock).toHaveBeenCalled();
+  });
+});
+
+describe("readBatchLinesFromResponse", () => {
+  it("非浏览器环境抛出异常", async () => {
+    vi.stubGlobal("window", undefined);
+    vi.stubGlobal("document", undefined);
+
+    await expect(
+      readBatchLinesFromResponse(fakeResponse([]), vi.fn()),
+    ).rejects.toThrow("只能在浏览器环境调用");
+
+    vi.unstubAllGlobals();
+  });
+
+  it("response 为 null/undefined 或 body 缺失时直接返回", async () => {
+    const callback = vi.fn();
+
+    await readBatchLinesFromResponse(null as unknown as Response, callback);
+    await readBatchLinesFromResponse(
+      undefined as unknown as Response,
+      callback,
+    );
+    await readBatchLinesFromResponse(
+      { headers: { get: () => null } } as unknown as Response,
+      callback,
+    );
+
+    expect(callback).not.toHaveBeenCalled();
+  });
+
+  it("按批读取并回退 Content-Length 报告进度", async () => {
+    const batches: string[][] = [];
+    const progress: Array<[number, number]> = [];
+    const response = fakeResponse([encode("a\nb\n"), encode("c")], "5");
+
+    await readBatchLinesFromResponse(response, (lines) => batches.push(lines), {
+      batchSize: 2,
+      onProgress: (p, t) => progress.push([p, t]),
+    });
+
+    expect(batches).toEqual([["a", "b"], ["c"]]);
+    expect(progress).toEqual([
+      [4, 5],
+      [5, 5],
+    ]);
+  });
+
+  it("显式 totalSize 优先于 Content-Length", async () => {
+    const progress: Array<[number, number]> = [];
+    const response = fakeResponse([encode("a\n")], "999");
+
+    await readBatchLinesFromResponse(response, vi.fn(), {
+      totalSize: 10,
+      onProgress: (p, t) => progress.push([p, t]),
+    });
+
+    expect(progress).toEqual([[2, 10]]);
+  });
+
+  it("总量均无效时不触发进度回调", async () => {
+    const batches: string[][] = [];
+    const onProgress = vi.fn();
+
+    await readBatchLinesFromResponse(
+      fakeResponse([encode("a\n")]),
+      (lines) => batches.push(lines),
+      { onProgress },
+    );
+
+    expect(batches).toEqual([["a"]]);
+    expect(onProgress).not.toHaveBeenCalled();
+  });
+});
+
+describe("readBatchLinesFromBlob", () => {
+  it("非浏览器环境抛出异常", async () => {
+    vi.stubGlobal("window", undefined);
+    vi.stubGlobal("document", undefined);
+
+    await expect(
+      readBatchLinesFromBlob(new Blob(["a"]), vi.fn()),
+    ).rejects.toThrow("只能在浏览器环境调用");
+
+    vi.unstubAllGlobals();
+  });
+
+  it("null 或非 Blob 入参直接返回", async () => {
+    const callback = vi.fn();
+
+    await readBatchLinesFromBlob(null as unknown as Blob, callback);
+    await readBatchLinesFromBlob("hi" as unknown as Blob, callback);
+
+    expect(callback).not.toHaveBeenCalled();
+  });
+
+  it("按批读取，进度总量为 blob.size", async () => {
+    const batches: string[][] = [];
+    const progress: Array<[number, number]> = [];
+    const blob = new Blob(["a\nb\nc"]);
+    const { stream } = fakeStream([encode("a\nb\n"), encode("c")]);
+    Object.defineProperty(blob, "stream", { value: () => stream });
+
+    await readBatchLinesFromBlob(blob, (lines) => batches.push(lines), {
+      batchSize: 2,
+      onProgress: (p, t) => progress.push([p, t]),
+    });
+
+    expect(batches).toEqual([["a", "b"], ["c"]]);
+    expect(progress).toEqual([
+      [4, 5],
+      [5, 5],
+    ]);
   });
 });
