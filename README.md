@@ -245,6 +245,11 @@ await readBatchLinesFromStream(file.stream(), (lines) => console.log(lines), {
   onProgress: (received, total) => console.log(`${received}/${total}`),
 });
 
+// 双引号内的换行默认不切分（respectQuotes 默认 true，适用于 CSV）；传 false 按纯 \n 切分
+await readLinesFromBlob(logFile, (line) => console.log(line), {
+  respectQuotes: false,
+});
+
 const ok = await copyToClipboard("待复制文本");
 ```
 
@@ -383,18 +388,18 @@ const ok = await copyToClipboard("待复制文本");
 
 ### `dom` 浏览器 DOM
 
-| 函数                                                       | 说明                                                                                                                                                                                  |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `downloadFile(url, options?)`                              | 触发浏览器下载，`options` 支持 `filename` / `mimeType`，非浏览器环境调用抛错                                                                                                          |
-| `downloadBlob(blob, options?)`                             | 将 `Blob` 下载为本地文件；`options` 支持 `filename` / `mimeType` / `delayMs`，文件名回退 `File.name`，MIME 回退 `blob.type`，`delayMs` 默认 `1000` 毫秒后回收对象 URL，回收失败仅告警 |
-| `readResponseBytes(response, onProgress?, totalSize?)`     | 读取响应体为 `Uint8Array`；总大小优先取显式 `totalSize`，其次 `Content-Length`，均无效时不触发进度回调；`response` 或 body 为空返回 `null`                                            |
-| `readLinesFromResponse(response, onLine, options?)`      | 逐行读取响应体文本；`options` 支持 `encoding` / `totalSize` / `onProgress`，总量优先 `totalSize` 其次 `Content-Length`，均无效时不触发进度回调；`response` 或 body 为空直接返回       |
-| `readLinesFromBlob(blob, onLine, options?)`              | 逐行读取 `Blob` / `File` 文本；`options` 支持 `encoding` / `onProgress`，进度总量固定为 `blob.size`                                                                                   |
-| `readLinesFromStream(stream, onLine, options?)`          | 逐行读取字节流，流式解码可正确拼接跨块多字节字符；`\r\n` 归一化（含跨块情形），空行与末行无换行符的残行均回调；进度需同时提供 `onProgress` 与有限 `totalSize`                         |
-| `readBatchLinesFromResponse(response, onLines, options?)` | 逐行读取响应体文本，按批回调；`options` 支持 `batchSize`（默认 `100`）/ `encoding` / `totalSize` / `onProgress`，进度口径同 `readLinesFromResponse`                                   |
-| `readBatchLinesFromBlob(blob, onLines, options?)`         | 逐行读取 `Blob` / `File` 文本，按批回调；`options` 支持 `batchSize`（默认 `100`）/ `encoding` / `onProgress`，进度总量固定为 `blob.size`                                              |
-| `readBatchLinesFromStream(stream, onLines, options?)`     | 逐行读取字节流，按批回调；累计行数达到 `batchSize`（默认 `100`）回调一次，末尾不足一批再回调一次，无任何行不回调；进度需同时提供 `onProgress` 与有限 `totalSize`                      |
-| `copyToClipboard(text)`                                    | 复制文本到剪贴板，优先 `navigator.clipboard`，旧环境降级 `execCommand`，返回是否成功                                                                                                  |
+| 函数                                                      | 说明                                                                                                                                                                                                                                                                        |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `downloadFile(url, options?)`                             | 触发浏览器下载，`options` 支持 `filename` / `mimeType`，非浏览器环境调用抛错                                                                                                                                                                                                |
+| `downloadBlob(blob, options?)`                            | 将 `Blob` 下载为本地文件；`options` 支持 `filename` / `mimeType` / `delayMs`，文件名回退 `File.name`，MIME 回退 `blob.type`，`delayMs` 默认 `1000` 毫秒后回收对象 URL，回收失败仅告警                                                                                       |
+| `readResponseBytes(response, onProgress?, totalSize?)`    | 读取响应体为 `Uint8Array`；总大小优先取显式 `totalSize`，其次 `Content-Length`，均无效时不触发进度回调；`response` 或 body 为空返回 `null`                                                                                                                                  |
+| `readLinesFromResponse(response, onLine, options?)`       | 逐行读取响应体文本；`options` 支持 `encoding` / `totalSize` / `onProgress` / `respectQuotes`，总量优先 `totalSize` 其次 `Content-Length`，均无效时不触发进度回调；`response` 或 body 为空直接返回                                                                           |
+| `readLinesFromBlob(blob, onLine, options?)`               | 逐行读取 `Blob` / `File` 文本；`options` 支持 `encoding` / `onProgress` / `respectQuotes`，进度总量固定为 `blob.size`                                                                                                                                                       |
+| `readLinesFromStream(stream, onLine, options?)`           | 逐行读取字节流，流式解码可正确拼接跨块多字节字符；`\r\n` 归一化（含跨块情形），空行与末行无换行符的残行均回调；`respectQuotes` 默认 `true`，双引号内的换行不切分（适用于 CSV，引号状态跨块延续），设 `false` 按纯 `\n` 切分；进度需同时提供 `onProgress` 与有限 `totalSize` |
+| `readBatchLinesFromResponse(response, onLines, options?)` | 逐行读取响应体文本，按批回调；`options` 支持 `batchSize`（默认 `100`）/ `encoding` / `totalSize` / `onProgress` / `respectQuotes`，进度口径同 `readLinesFromResponse`                                                                                                       |
+| `readBatchLinesFromBlob(blob, onLines, options?)`         | 逐行读取 `Blob` / `File` 文本，按批回调；`options` 支持 `batchSize`（默认 `100`）/ `encoding` / `onProgress` / `respectQuotes`，进度总量固定为 `blob.size`                                                                                                                  |
+| `readBatchLinesFromStream(stream, onLines, options?)`     | 逐行读取字节流，按批回调；累计行数达到 `batchSize`（默认 `100`）回调一次，末尾不足一批再回调一次，无任何行不回调；`respectQuotes` 口径同 `readLinesFromStream`；进度需同时提供 `onProgress` 与有限 `totalSize`                                                              |
+| `copyToClipboard(text)`                                   | 复制文本到剪贴板，优先 `navigator.clipboard`，旧环境降级 `execCommand`，返回是否成功                                                                                                                                                                                        |
 
 ## 工程脚本
 

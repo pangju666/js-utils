@@ -733,6 +733,53 @@ describe("readLinesFromStream", () => {
 
     expect(releaseLock).toHaveBeenCalled();
   });
+
+  it("默认双引号内的换行不切分，引号字符保留在行内容中", async () => {
+    const lines: string[] = [];
+    const { stream } = fakeStream([encode('a,"b\nc",d\ne\n')]);
+
+    await readLinesFromStream(stream, (line) => lines.push(line));
+
+    expect(lines).toEqual(['a,"b\nc",d', "e"]);
+  });
+
+  it("引号状态跨块延续", async () => {
+    const lines: string[] = [];
+    const { stream } = fakeStream([encode('a,"b'), encode('\nc",d\n')]);
+
+    await readLinesFromStream(stream, (line) => lines.push(line));
+
+    expect(lines).toEqual(['a,"b\nc",d']);
+  });
+
+  it("未闭合引号使后续换行不切分，剩余内容在流结束时作为一行回调", async () => {
+    const lines: string[] = [];
+    const { stream } = fakeStream([encode('a\n"b\nc\n')]);
+
+    await readLinesFromStream(stream, (line) => lines.push(line));
+
+    expect(lines).toEqual(["a", '"b\nc\n']);
+  });
+
+  it("CSV 成对双引号转义不影响引号外切分", async () => {
+    const lines: string[] = [];
+    const { stream } = fakeStream([encode('"a""b"\nc\n')]);
+
+    await readLinesFromStream(stream, (line) => lines.push(line));
+
+    expect(lines).toEqual(['"a""b"', "c"]);
+  });
+
+  it("respectQuotes 为 false 时按纯 \\n 切分", async () => {
+    const lines: string[] = [];
+    const { stream } = fakeStream([encode('a,"b\nc",d\n')]);
+
+    await readLinesFromStream(stream, (line) => lines.push(line), {
+      respectQuotes: false,
+    });
+
+    expect(lines).toEqual(['a,"b', 'c",d']);
+  });
 });
 
 describe("readLinesFromResponse", () => {
@@ -801,6 +848,24 @@ describe("readLinesFromResponse", () => {
     expect(lines).toEqual(["a"]);
     expect(onProgress).not.toHaveBeenCalled();
   });
+
+  it("respectQuotes 透传：默认引号内换行不切分，false 时纯 \\n 切分", async () => {
+    const quoted: string[] = [];
+    const plain: string[] = [];
+
+    await readLinesFromResponse(
+      fakeResponse([encode('a,"b\nc",d\n')]),
+      (line) => quoted.push(line),
+    );
+    await readLinesFromResponse(
+      fakeResponse([encode('a,"b\nc",d\n')]),
+      (line) => plain.push(line),
+      { respectQuotes: false },
+    );
+
+    expect(quoted).toEqual(['a,"b\nc",d']);
+    expect(plain).toEqual(['a,"b', 'c",d']);
+  });
 });
 
 describe("readLinesFromBlob", () => {
@@ -854,6 +919,17 @@ describe("readLinesFromBlob", () => {
     });
 
     expect(lines).toEqual(["中"]);
+  });
+
+  it("默认双引号内的换行不切分，引号状态跨块延续", async () => {
+    const lines: string[] = [];
+    const blob = new Blob(['a,"b\nc",d\n']);
+    const { stream } = fakeStream([encode('a,"b'), encode('\nc",d\n')]);
+    Object.defineProperty(blob, "stream", { value: () => stream });
+
+    await readLinesFromBlob(blob, (line) => lines.push(line));
+
+    expect(lines).toEqual(['a,"b\nc",d']);
   });
 });
 
@@ -1006,6 +1082,25 @@ describe("readBatchLinesFromStream", () => {
 
     expect(releaseLock).toHaveBeenCalled();
   });
+
+  it("引号内换行不切分，引号行按一行计入批次；false 时纯 \\n 切分", async () => {
+    const quoted: string[][] = [];
+    const plain: string[][] = [];
+
+    await readBatchLinesFromStream(
+      fakeStream([encode('a,"b\nc",d\ne\n')]).stream,
+      (lines) => quoted.push(lines),
+      { batchSize: 2 },
+    );
+    await readBatchLinesFromStream(
+      fakeStream([encode('a,"b\nc",d\ne\n')]).stream,
+      (lines) => plain.push(lines),
+      { batchSize: 2, respectQuotes: false },
+    );
+
+    expect(quoted).toEqual([['a,"b\nc",d', "e"]]);
+    expect(plain).toEqual([['a,"b', 'c",d'], ["e"]]);
+  });
 });
 
 describe("readBatchLinesFromResponse", () => {
@@ -1118,5 +1213,18 @@ describe("readBatchLinesFromBlob", () => {
       [4, 5],
       [5, 5],
     ]);
+  });
+
+  it("默认双引号内的换行不切分，引号行按一行计入批次", async () => {
+    const batches: string[][] = [];
+    const blob = new Blob(['a,"b\nc",d\n']);
+    const { stream } = fakeStream([encode('a,"b'), encode('\nc",d\n')]);
+    Object.defineProperty(blob, "stream", { value: () => stream });
+
+    await readBatchLinesFromBlob(blob, (lines) => batches.push(lines), {
+      batchSize: 10,
+    });
+
+    expect(batches).toEqual([['a,"b\nc",d']]);
   });
 });
