@@ -654,32 +654,36 @@ async function forEachLineInStream(
   const decoder = new TextDecoder(options?.encoding ?? UTF_8_CHARSET);
   const respectQuotes = options?.respectQuotes ?? true;
 
-  let buffer = "";
+  let currentLine = "";
+  let inQuotes = false;
   let totalProcessedSize = 0;
   const hasTotalSize = isFiniteNumber(options?.totalSize);
-
-  let inQuotes = false;
 
   try {
     while (true) {
       const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
+      if (done) break;
 
       const bytes = isArrayBuffer(value) ? new Uint8Array(value) : value;
-      buffer += decoder.decode(bytes, { stream: true });
-
-      buffer = buffer.replace(/\r\n/g, "\n");
+      const chunk = decoder
+        .decode(bytes, { stream: true })
+        .replace(/\r\n/g, "\n");
       totalProcessedSize += bytes.byteLength;
 
-      const lines = splitBuffer(buffer, inQuotes, respectQuotes);
-
-      buffer = lines.remaining;
-      inQuotes = lines.inQuotes;
-
-      for (const line of lines.completed) {
-        onLine(line);
+      for (let i = 0; i < chunk.length; i++) {
+        const c = chunk[i];
+        if (c === "\n" && currentLine.endsWith("\r")) {
+          currentLine = currentLine.slice(0, -1);
+        }
+        if (respectQuotes && c === '"') {
+          inQuotes = !inQuotes;
+          currentLine += c;
+        } else if (c === "\n" && !inQuotes) {
+          onLine(currentLine);
+          currentLine = "";
+        } else {
+          currentLine += c;
+        }
       }
 
       if (hasTotalSize) {
@@ -689,53 +693,12 @@ async function forEachLineInStream(
 
     const tail = decoder.decode();
     if (tail) {
-      buffer += tail;
-      buffer = buffer.replace(/\r\n/g, "\n");
+      currentLine += tail.replace(/\r\n/g, "\n");
     }
-
-    if (isNotEmptyString(buffer)) {
-      onLine(buffer);
+    if (isNotEmptyString(currentLine)) {
+      onLine(currentLine);
     }
   } finally {
     reader.releaseLock();
   }
-}
-
-function splitBuffer(
-  buffer: string,
-  inQuotes: boolean,
-  respectQuotes: boolean,
-): { completed: string[]; remaining: string; inQuotes: boolean } {
-  if (!respectQuotes) {
-    const parts = buffer.split("\n");
-    return {
-      completed: parts.slice(0, -1),
-      remaining: parts[parts.length - 1],
-      inQuotes: false,
-    };
-  }
-
-  const completed: string[] = [];
-  let currentLine = "";
-  const initialInQuotes = inQuotes;
-
-  for (let i = 0; i < buffer.length; i++) {
-    const char = buffer[i];
-
-    if (char === '"') {
-      inQuotes = !inQuotes;
-      currentLine += char;
-    } else if (char === "\n" && !inQuotes) {
-      completed.push(currentLine);
-      currentLine = "";
-    } else {
-      currentLine += char;
-    }
-  }
-
-  return {
-    completed,
-    remaining: currentLine,
-    inQuotes: completed.length > 0 ? false : initialInQuotes,
-  };
 }

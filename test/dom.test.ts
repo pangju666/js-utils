@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -137,6 +140,15 @@ function fakeStream(chunks: Array<Uint8Array | ArrayBuffer>): {
 /** UTF-8 编码文本为字节块。 */
 function encode(text: string): Uint8Array {
   return new TextEncoder().encode(text);
+}
+
+/** 按固定字节数切块，模拟网络分块在引号与 \r\n 中间截断的场景。 */
+function chunked(bytes: Uint8Array, size: number): Uint8Array[] {
+  const chunks: Uint8Array[] = [];
+  for (let i = 0; i < bytes.length; i += size) {
+    chunks.push(new Uint8Array(bytes.subarray(i, i + size)));
+  }
+  return chunks;
 }
 
 afterEach(() => {
@@ -1226,5 +1238,93 @@ describe("readBatchLinesFromBlob", () => {
     });
 
     expect(batches).toEqual([['a,"b\nc",d']]);
+  });
+});
+
+describe("真实 CSV 文件回归（引号内换行 + 转义引号 + CRLF + 小分块）", () => {
+  const csvBytes = readFileSync(
+    resolve("test/fixtures/sample-data-100-rows-quoted.csv"),
+  );
+
+  it("64 字节分块逐行读取：101 行，引号内换行与转义引号保留在行内", async () => {
+    const lines: string[] = [];
+    const { stream } = fakeStream(chunked(csvBytes, 64));
+
+    await readLinesFromStream(stream, (line) => lines.push(line));
+
+    expect(lines).toHaveLength(101);
+    expect(lines[0]).toBe(
+      '"order_id","date","customer","region","product","category","quantity","unit_price","total","status","notes"',
+    );
+    for (let i = 1; i <= 100; i++) {
+      expect(lines[i].startsWith(`"PB-${100000 + i}"`)).toBe(true);
+      expect(lines[i].endsWith(`#${i - 1}"`)).toBe(true);
+      expect(lines[i]).toContain("Line one\nline two");
+      expect(lines[i]).toContain('""quotes""');
+      expect(lines[i]).not.toContain("\r");
+    }
+  });
+
+  it("64 字节分块按批读取：batchSize 10 时 10 批 10 行 + 1 批 1 行", async () => {
+    const batches: string[][] = [];
+    const { stream } = fakeStream(chunked(csvBytes, 64));
+
+    await readBatchLinesFromStream(stream, (lines) => batches.push(lines), {
+      batchSize: 10,
+    });
+
+    expect(batches.map((lines) => lines.length)).toEqual([
+      10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 1,
+    ]);
+    expect(batches[0][0]).toBe(
+      '"order_id","date","customer","region","product","category","quantity","unit_price","total","status","notes"',
+    );
+    expect(batches[10][0].endsWith('#99"')).toBe(true);
+  });
+});
+
+describe("内联 CSV 样本（表头 + 3 条引号内换行记录）", () => {
+  const expected = [
+    '"order_id","date","customer","region","product","category","quantity","unit_price","total","status","notes"',
+    '"PB-100001","2025-08-27","Prairie Wind Farms","Alberta","Data Migration","Services","9","2400.0","21600.0","Paid","Line one\nline two, with ""quotes"" and a comma #0"',
+    '"PB-100002","2025-11-11","Harbourfront Textiles","Quebec","Data Migration","Services","11","2400.0","26400.0","Pending","Line one\nline two, with ""quotes"" and a comma #1"',
+    '"PB-100003","2025-02-16","Silverline Freight","Ontario","Label Printer","Hardware","3","185.5","556.5","Refunded","Line one\nline two, with ""quotes"" and a comma #2"',
+  ];
+  const lfText = expected.join("\n") + "\n";
+  const crlfText = expected.join("\r\n") + "\r\n";
+
+  it.each([64, 1])(
+    "LF 行尾 %i 字节分块：切出表头 + 3 条完整记录，引号内换行保留",
+    async (size) => {
+      const lines: string[] = [];
+      const { stream } = fakeStream(chunked(encode(lfText), size));
+
+      await readLinesFromStream(stream, (line) => lines.push(line));
+
+      expect(lines).toEqual(expected);
+    },
+  );
+
+  it.each([64, 1])(
+    "CRLF 行尾 %i 字节分块：跨块 \\r\\n 归一化，行内容与 LF 版一致",
+    async (size) => {
+      const lines: string[] = [];
+      const { stream } = fakeStream(chunked(encode(crlfText), size));
+
+      await readLinesFromStream(stream, (line) => lines.push(line));
+
+      expect(lines).toEqual(expected);
+    },
+  );
+
+  it("1 字节分块按批读取：batchSize 2 时两批各 2 行", async () => {
+    const batches: string[][] = [];
+    const { stream } = fakeStream(chunked(encode(crlfText), 1));
+
+    await readBatchLinesFromStream(stream, (lines) => batches.push(lines), {
+      batchSize: 2,
+    });
+
+    expect(batches).toEqual([expected.slice(0, 2), expected.slice(2)]);
   });
 });
